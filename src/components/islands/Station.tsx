@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { StationPicture, StationTask } from "./StationTask";
 import { Workflow } from "./Workflow";
 import { ErrorMessage } from "~/components/mfg/ErrorDisplay";
 import { equipmentQuery } from "~/lib/api/equipment";
@@ -317,6 +318,26 @@ function MachineStation({
                       {part.quantity_to_make ?? "?"}
                     </span>
                   </p>
+                  {running && (
+                    <>
+                      <div className="station-current-image">
+                        <StationPicture card={part} />
+                      </div>
+                      {part.content && (
+                        <p className="station-current-notes">{part.content}</p>
+                      )}
+                    </>
+                  )}
+                  {!!part.review_notes?.length && (
+                    <p className="station-task-review-flag">
+                      Sent back: check feedback before continuing.
+                    </p>
+                  )}
+                  <StationTask
+                    id={part.id}
+                    title={part.title}
+                    sop={machine.documentation_url}
+                  />
                 </div>
                 <span
                   className="station-state"

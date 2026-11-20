@@ -187,3 +187,136 @@ test("empty equipment list offers setup instead of process links", async () => {
     await browser.close();
   }
 });
+
+test("build references expose instructions and CAD without leaving the station", async () => {
+  const { browser, page } = await stationFixture();
+  try {
+    await page.route("**/api/kanban/cards/4", (route) =>
+      route.fulfill({
+        json: {
+          card: {
+            id: "4",
+            title: "Bracket 4",
+            quantity_to_make: 5,
+            content: "Deburr all edges.\nCheck fit before assembly.",
+            created_by: "alice",
+            assignee: null,
+            due_date: "2026-12-01",
+            project: { name: "Intake" },
+            processes: [{ name: "3D Printing" }],
+            image_url: "/api/files/example.png",
+            onshape_document_id: "document",
+            onshape_instance_type: "v",
+            onshape_instance_id: "version",
+            onshape_element_id: "studio",
+            onshape_version_id: "released",
+            onshape_version_name: "Build release 2",
+            onshape_material: "Aluminum 6061",
+            review_notes: [
+              {
+                id: "review",
+                text: "Hole spacing needs correction",
+                author_name: "Mentor",
+              },
+            ],
+            release_issues: [
+              {
+                code: "test",
+                message: "Check drawing",
+                fix: "Confirm tolerances with submitter",
+              },
+            ],
+            status_history: [],
+          },
+        },
+      })
+    );
+    await page.route("**/api/onshape/thumbnail?*", (route) =>
+      route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><rect width="300" height="300" fill="white"/></svg>',
+      })
+    );
+    await page.route("**/api/users/alice", (route) =>
+      route.fulfill({ json: { onshape_user_id: "alice", name: "Alice" } })
+    );
+    const trigger = page.getByRole("button", {
+      name: "Build details for Bracket 4",
+    });
+    await trigger.click();
+    const dialog = page.getByRole("dialog", { name: "Bracket 4", exact: true });
+    for (const text of [
+      "Deburr all edges.",
+      "Check fit before assembly.",
+      "Aluminum 6061",
+      "Build release 2",
+      "Intake",
+      "Alice",
+      "Hole spacing needs correction",
+      "Confirm tolerances with submitter",
+    ])
+      await expect(dialog).toContainText(text);
+    await expect(
+      dialog.getByRole("link", { name: "Open in Onshape" })
+    ).toHaveAttribute(
+      "href",
+      "https://cad.onshape.com/documents/document/v/released/e/studio"
+    );
+    await expect(
+      dialog.getByRole("link", { name: "Full card & history" })
+    ).toHaveAttribute("href", "/parts/4");
+    await dialog.getByRole("button", { name: "Enlarge image" }).click();
+    await expect(
+      dialog.getByRole("button", { name: "Reduce image" })
+    ).toHaveAttribute("aria-expanded", "true");
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+      1280
+    );
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    await expect(page).toHaveURL("http://localhost:32198/station/b");
+  } finally {
+    await browser.close();
+  }
+});
+
+test("build reference handles missing images, absent notes and detail errors", async () => {
+  const { browser, page, cards, machines } = await stationFixture();
+  try {
+    machines[2].documentation_url = "https://example.com/sop";
+    cards[0].column_id = "in-progress";
+    Object.assign(cards[0], { content: "Use the fine nozzle" });
+    await page.clock.runFor(180000);
+    const row = page.getByRole("listitem").filter({ hasText: "Bracket 0" });
+    await expect(row).toContainText("Use the fine nozzle");
+    await expect(row).toContainText("No image available");
+    await page.route("**/api/kanban/cards/1", (route) =>
+      route.fulfill({
+        json: { card: { ...cards[1], status_history: [] } },
+      })
+    );
+    await page
+      .getByRole("button", { name: "Build details for Bracket 1" })
+      .click();
+    const dialog = page.getByRole("dialog", { name: "Bracket 1", exact: true });
+    await expect(dialog).toContainText("No image available");
+    await expect(dialog).toContainText("No submitter notes.");
+    await expect(dialog).toContainText("No Onshape model linked.");
+    await expect(
+      dialog.getByRole("link", { name: "Open SOP" })
+    ).toHaveAttribute("href", "https://example.com/sop");
+    await dialog.getByRole("button", { name: "Back to station" }).click();
+    await page.route("**/api/kanban/cards/2", (route) =>
+      route.fulfill({ status: 404, json: { error: "Part was deleted" } })
+    );
+    await page
+      .getByRole("button", { name: "Build details for Bracket 2" })
+      .click();
+    await expect(page.getByRole("dialog")).toContainText("Part was deleted");
+    await page.getByRole("button", { name: "Back to station" }).click();
+  } finally {
+    await browser.close();
+  }
+});
