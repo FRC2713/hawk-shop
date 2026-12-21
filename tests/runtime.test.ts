@@ -1603,7 +1603,10 @@ test("equipment add and edit routes hydrate at phone and desktop widths and miss
       await page
         .getByRole("searchbox", { name: "Search equipment" })
         .fill("Route printer");
-      await page.getByRole("link", { name: /Route printer/ }).click();
+      await expect(
+        page.getByRole("link", { name: "Open station for Route printer" })
+      ).toHaveAttribute("href", `/station/${machine.id}`);
+      await page.getByRole("link", { name: /^Route printer/ }).click();
       await expect(page).toHaveURL(origin + `/equipment/${machine.id}`);
       await expect(
         page.getByRole("link", { name: "Edit equipment" })
@@ -1614,6 +1617,8 @@ test("equipment add and edit routes hydrate at phone and desktop widths and miss
         )
       );
     }
+    assert.equal((await call("/station/process-3d-printing")).status, 404);
+    assert.equal((await call(`/station/${machine.id}`)).status, 200);
     const canonical = await call(`/equipment/${machine.id}`);
     assert.equal(canonical.status, 200);
     assert.equal(canonical.headers.get("location"), null);
@@ -1717,78 +1722,120 @@ test("station roster authenticates reads and rejects foreign-origin picks and re
   assert.equal(response.headers.get("cache-control"), "private, no-store");
 });
 
-test("a phone claim refreshes the shared station through real SSE", async () => {
-  const processId = "process-3d-printing";
-  const { equipment: machine } = await json("/api/equipment", "POST", {
-    name: "QR live printer",
-    processIds: [processId],
-  });
+test("station check-ins are shared per machine and independent of work and status", async () => {
+  const processIds = ["process-3d-printing"];
+  async function machine(name: string) {
+    return (await json("/api/equipment", "POST", { name, processIds }))
+      .equipment;
+  }
+  const a = await machine("Team printer A"),
+    b = await machine("Team printer B");
   const { card } = await json("/api/kanban/cards", "POST", {
-    id: "qr-live-phone",
-    title: "QR live bracket",
-    processIds: [processId],
+    id: "station-work",
+    title: "Station bracket",
+    processIds,
+  });
+  const path = `/api/equipment/${a.id}`;
+  const checkins = path + "/checkins";
+  assert.equal((await fetch(origin + checkins)).status, 401);
+  assert.equal(
+    (
+      await call(checkins, {
+        method: "POST",
+        headers: { Origin: "https://other.example" },
+      })
+    ).status,
+    403
+  );
+  await call("/station", {
+    headers: {
+      "x-token-subject": "slack:TTEAM:USECOND",
+      "x-hawk-slack-user": "USECOND",
+      "x-token-user-name": "Second Member",
+    },
   });
   const browser = await chromium.launch();
   try {
-    const station = await browser.newPage({
-      viewport: { width: 1280, height: 800 },
+    const page = await browser.newPage({
       extraHTTPHeaders: identity,
+      viewport: { width: 375, height: 720 },
     });
-    await station.goto(`${origin}/station/${processId}`);
-    const column = station.getByRole("region", {
-      name: machine.name,
-      exact: true,
-    });
-    await column.getByRole("button", { name: "Claim QR live bracket" }).click();
-    const dialog = station.getByRole("dialog", { name: "Who's making this?" });
-    const target = await dialog
-      .getByRole("link", { name: "Open on your phone" })
-      .getAttribute("href");
-    assert.equal(
-      target,
-      `${origin}/parts/${card.id}?intent=claim&machineId=${machine.id}`
-    );
-    const phone = await browser.newPage({
-      viewport: { width: 390, height: 844 },
-    });
-    await phone.goto(target!);
-    assert.equal(
-      new URL(phone.url()).searchParams.get("redirect"),
-      new URL(target!).pathname + new URL(target!).search
-    );
-    const suiteLogin = await phone
-      .getByRole("link", { name: "Sign in with Hawk Suite" })
-      .getAttribute("href");
-    assert.equal(new URL(suiteLogin!).searchParams.get("redirect_url"), target);
-    // The gateway supplies the phone member's identity after normal Suite sign-in.
-    await phone.setExtraHTTPHeaders({
-      ...identity,
-      "x-token-subject": "slack:TTEAM:UPHONE",
-      "x-hawk-slack-user": "UPHONE",
-      "x-token-user-name": "Phone",
-    });
-    await phone.goto(new URL(suiteLogin!).searchParams.get("redirect_url")!);
-    const claim = phone.getByRole("button", { name: "Claim", exact: true });
-    await expect(claim).toBeEnabled();
-    await expect(phone.getByRole("status")).toContainText(
-      "Claim at QR live printer"
-    );
+    await page.goto(origin + "/station/" + a.id);
+    const checkIn = page.getByRole("button", { name: "Check in", exact: true });
+    await checkIn.click();
+    await page.getByLabel("Find your name").fill("Shop M");
+    await page.getByRole("button", { name: "Shop M", exact: true }).click();
     await expect(
-      column.getByRole("button", { name: "Done QR live bracket" })
+      page.getByRole("button", { name: "Check out Shop M" })
+    ).toBeVisible();
+    const second = { userId: "slack:TTEAM:USECOND" };
+    await json(checkins, "POST", second);
+    assert.equal((await json(checkins, "POST", second)).members.length, 2);
+    await expect(
+      page.getByRole("button", { name: "Check out Second M" })
+    ).toBeVisible();
+    assert.equal(
+      (await (await call(`/api/equipment/${b.id}/checkins`)).json()).members
+        .length,
+      0
+    );
+    await page.reload();
+    await page.getByRole("button", { name: "Check out Second M" }).click();
+    await expect(
+      page.getByRole("button", { name: "Check out Second M" })
     ).toHaveCount(0);
-    await claim.click();
     await expect(
-      phone.getByRole("button", { name: "Done, send to review" })
+      page.getByRole("button", { name: "Check out Shop M" })
     ).toBeVisible();
-    await expect(dialog).toHaveCount(0);
-    await expect(
-      column.getByRole("button", { name: "Done QR live bracket" })
-    ).toBeVisible();
-    await expect(column.getByText("Phone", { exact: true })).toBeVisible();
-    const response = await call(`/api/kanban/cards/${card.id}`);
-    const updated = (await response.json()).card;
-    assert.equal(updated.machine_id, machine.id);
-    assert.equal(updated.assignee, "slack:TTEAM:UPHONE");
+    await expect(page.getByText(card.title)).toHaveCount(0);
+    await page.getByRole("button", { name: "Add work" }).click();
+    await page.getByRole("button", { name: card.title, exact: true }).click();
+    const status = page.getByLabel("Status for Station bracket");
+    const action = (label: string) =>
+      page.getByRole("button", {
+        name: label + " · Station bracket",
+        exact: true,
+      });
+    await expect(page.getByRole("combobox")).toHaveCount(0);
+    await expect(status).toHaveText("Queued");
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+      375
+    );
+    await action("Start").click();
+    await expect(status).toHaveText("In Progress");
+    const read = async () =>
+      (await (await call("/api/kanban/cards/" + card.id)).json()).card;
+    assert.equal((await read()).assignee, null);
+    await action("Block").click();
+    await expect(status).toHaveText("Blocked");
+    assert.equal((await read()).status_history.at(-1).to_status, "Blocked");
+    await page
+      .getByRole("button", { name: "More options for Station bracket" })
+      .click();
+    const details = page.getByRole("dialog", { name: "Station bracket" });
+    await expect(details.getByRole("button", { name: a.name })).toHaveCount(0);
+    await details.getByRole("button", { name: b.name }).click();
+    await expect(status).toHaveCount(0);
+    assert.equal((await read()).machine_id, b.id);
+    const stale = await call(path + "/work", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        cardId: card.id,
+        action: "status",
+        fromStatus: "blocked",
+        status: "backlog",
+      }),
+    });
+    assert.equal(stale.status, 409);
+    await page.goto(origin + "/station/" + b.id);
+    await expect(status).toHaveText("Blocked");
+    await action("Resume").click();
+    await expect(status).toHaveText("In Progress");
+    await action("Send to review").click();
+    await expect(status).toHaveCount(0);
+    assert.equal((await read()).column_id, "review");
   } finally {
     await browser.close();
   }

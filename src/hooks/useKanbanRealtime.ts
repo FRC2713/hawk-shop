@@ -15,7 +15,22 @@ export function useKanbanRealtime() {
 
     const source = new EventSource("/api/kanban/events");
 
-    const onChange = () => {
+    const refreshColumns = () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.kanban.config() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.kanban.columns() });
+    };
+    const onChange = (event: Event) => {
+      if (event instanceof MessageEvent && event.type === "change") {
+        const { table, id } = JSON.parse(event.data);
+        if (table === "station_checkins") {
+          queryClient.invalidateQueries({
+            queryKey: queryKeys.kanban.stationRoster(id),
+          });
+          return;
+        }
+        if (table === "kanban_config") refreshColumns();
+      } else refreshColumns();
+
       queryClient.invalidateQueries({ queryKey: queryKeys.kanban.cards() });
       queryClient.invalidateQueries({ queryKey: queryKeys.projects.all() });
       queryClient.invalidateQueries({ queryKey: queryKeys.equipment.all() });
