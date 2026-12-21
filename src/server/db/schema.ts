@@ -618,3 +618,101 @@ export const oauthRateLimits = sqliteTable("oauth_rate_limits", {
   tokens: real("tokens").notNull(),
   updated_at: text("updated_at").notNull(),
 });
+
+/**
+ * Build instructions: one set per assembly version, made from Onshape's
+ * assembly definition and a glTF export, with step text written by Claude.
+ * Members own `before_you_start` and each step's `additions`; regenerating
+ * replaces only Claude's text. See src/server/instructions/.
+ */
+export const instructionSets = sqliteTable(
+  "instruction_sets",
+  {
+    id: text("id").primaryKey(),
+    title: text("title").notNull(),
+    project_id: text("project_id").references(() => projects.id, {
+      onDelete: "set null",
+    }),
+    document_id: text("document_id").notNull(),
+    version_id: text("version_id").notNull(),
+    element_id: text("element_id").notNull(),
+    assembly_name: text("assembly_name").notNull(),
+    version_name: text("version_name"),
+    // exporting → capturing → writing → ready, or failed at any step.
+    status: text("status").notNull(),
+    status_detail: text("status_detail"),
+    status_at: text("status_at").notNull().$defaultFn(now),
+    // Storage path of the glTF entry file, shared by sets of the same version.
+    model_path: text("model_path"),
+    overview_image_url: text("overview_image_url"),
+    // How each assembly's parts slide apart along their mate axes
+    // (ExplodeGroup[]); null for a set made before axes were read.
+    explode: text("explode", { mode: "json" }).$type<unknown[]>(),
+    summary: text("summary"),
+    before_you_start: text("before_you_start").notNull().default(""),
+    part_count: integer("part_count").notNull().default(0),
+    written_with: text("written_with"),
+    written_at: text("written_at"),
+    created_by: text("created_by"),
+    created_by_name: text("created_by_name"),
+    created_at: text("created_at").notNull().$defaultFn(now),
+    updated_at: text("updated_at").notNull().$defaultFn(now).$onUpdateFn(now),
+  },
+  (table) => [index("instruction_sets_created").on(table.created_at)]
+);
+
+/** One step per distinct sub-assembly, innermost first; the last is the
+ * top-level assembly. JSON columns hold the parsed definition and Claude's text. */
+export const instructionSteps = sqliteTable(
+  "instruction_steps",
+  {
+    set_id: text("set_id")
+      .notNull()
+      .references(() => instructionSets.id, { onDelete: "cascade" }),
+    step_key: text("step_key").notNull(),
+    position: integer("position").notNull(),
+    name: text("name").notNull(),
+    quantity: integer("quantity").notNull().default(1),
+    node_names: text("node_names", { mode: "json" })
+      .$type<string[]>()
+      .notNull(),
+    contents: text("contents", { mode: "json" }).notNull(),
+    image_url: text("image_url"),
+    title: text("title"),
+    instructions: text("instructions", { mode: "json" }).$type<string[]>(),
+    tips: text("tips", { mode: "json" }).$type<string[]>(),
+    warnings: text("warnings", { mode: "json" }).$type<string[]>(),
+    additions: text("additions").notNull().default(""),
+  },
+  (table) => [primaryKey({ columns: [table.set_id, table.step_key] })]
+);
+
+/** Every distinct part in a set, with its total quantity and picture. */
+export const instructionParts = sqliteTable(
+  "instruction_parts",
+  {
+    set_id: text("set_id")
+      .notNull()
+      .references(() => instructionSets.id, { onDelete: "cascade" }),
+    part_key: text("part_key").notNull(),
+    position: integer("position").notNull(),
+    name: text("name").notNull(),
+    part_number: text("part_number"),
+    quantity: integer("quantity").notNull(),
+    standard: integer("standard", { mode: "boolean" }).notNull().default(false),
+    node_names: text("node_names", { mode: "json" })
+      .$type<string[]>()
+      .notNull(),
+    image_url: text("image_url"),
+  },
+  (table) => [primaryKey({ columns: [table.set_id, table.part_key] })]
+);
+
+/** The team's default template text, one row (`id = 'default'`). */
+export const instructionTemplate = sqliteTable("instruction_template", {
+  id: text("id").primaryKey(),
+  before_you_start: text("before_you_start").notNull().default(""),
+  step_additions: text("step_additions").notNull().default(""),
+  updated_by: text("updated_by"),
+  updated_at: text("updated_at").notNull().$defaultFn(now).$onUpdateFn(now),
+});

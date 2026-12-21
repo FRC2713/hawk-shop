@@ -53,7 +53,9 @@ export type OnshapeUsageLabel =
   | "metadata-write"
   | "webhook-register"
   | "webhook-list"
-  | "webhook-delete";
+  | "webhook-delete"
+  | "assembly"
+  | "assembly-export";
 
 /** One Onshape request. `path` is under `/api` (for example `/v12/parts/...`),
  * or an absolute Onshape URL such as a thumbnail href. */

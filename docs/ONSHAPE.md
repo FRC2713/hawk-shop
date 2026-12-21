@@ -445,3 +445,49 @@ of the server checks at release time: later workspace reads and card edits
 never recompute or replace them. The board shows a warning count, full messages
 and fixes in card details, and a "Has warnings" filter that combines with search
 and process filters.
+
+## Build instructions
+
+Build instructions (`/instructions`) read an assembly at a released version. They never accept a workspace, so every answer below can be cached for good. Opening, rewriting or deleting a set makes no Onshape calls. Making a second set from the same version makes none either: the reads are in `onshape_api_cache`, and the model is stored once per version under `uploads/instructions/models/`. Pictures are rendered in the browser from that model, not fetched from Onshape.
+
+A first set from a new version costs about 6 calls: the element list, the assembly definition, the version (shared with the connector's week-long cache), starting the export, one to ten status checks, and the download. Labels are `assembly` (element list and definition) and `assembly-export` (start, checks and download), and the version read uses the existing `version` label.
+
+- **An assembly's elements can be listed at a version, filtered by `elementId`, and each entry has `elementType` `ASSEMBLY` for an assembly tab.**
+  - Label: unverified
+  - Source: generated `BtDocumentElementInfo` type; not yet seen with our key
+  - Relied on by: `readAssemblyName` (refuses links to other tab types before spending the definition read)
+
+- **The assembly definition (`GET /assemblies/d/{did}/{wvm}/{wvmid}/e/{eid}`) takes `includeMateFeatures`, `includeNonSolids`, `includeMateConnectors` and `excludeSuppressed`. Instances have `id`, `name` (such as `CRANKSHAFT <1>`), `type`, `suppressed`, `documentId`, `elementId`, `partId` and `configuration`.**
+  - Label: documented
+  - Source: [Assemblies](https://onshape-public.github.io/docs/api-adv/assemblies/)
+  - Relied on by: `buildInstructionPlan`
+
+- **A sub-assembly instance matches the `subAssemblies` entry with the same document, element and configuration.** The docs show `subAssemblies` but not how it matches instances.
+  - Label: unverified
+  - Source: the generated `BtSubAssemblyInfo` type has the same identifying fields as an instance
+  - Relied on by: `buildInstructionPlan` (an unmatched sub-assembly is listed as a part of its parent)
+
+- **With `includeMateFeatures=true`, mate features carry `featureData.mateType` and `featureData.matedEntities[]`. Each entity has `matedOccurrence`, an instance-id path relative to the assembly that owns the mate, and `matedCS`, the mate connector with `origin`, `xAxis`, `yAxis` and `zAxis`.** The generated types only declare `featureData.name`. Hawk Shop takes `matedCS` to be in the mated part's own coordinates, and turns `zAxis` into the top-level frame with that occurrence's transform.
+  - Label: observed (fields), unverified (the frame of `matedCS`)
+  - Source: one 143-part assembly read with our key on 2026-12-21; all 107 mates had two entities with `matedCS`. The frame is what onshape-to-robot assumes; its directions came out axis-aligned and matched the parts, but nobody compared one against the CAD.
+  - Relied on by: `buildInstructionPlan` (mates with missing fields keep their name, with type `UNKNOWN` and no instances), `buildExplodePlan` (a mate with no usable connector links its parts without an axis)
+
+- **`rootAssembly.occurrences[]` lists every placed part and sub-assembly with `path` (instance ids from the top), `transform` and `fixed`. The transform is 16 numbers, the rows of a 4x4 object-to-world matrix relative to the top-level assembly, in meters, and is absolute, not relative to its parent.**
+  - Label: documented (transform), observed (`path` and `fixed`)
+  - Source: [Assemblies](https://onshape-public.github.io/docs/api-adv/assemblies/); the same 2026-12-21 read
+  - Relied on by: `buildExplodePlan`
+
+- **Assembly glTF export is asynchronous only.** `POST /assemblies/d/{did}/{wv}/{wvid}/e/{eid}/export/gltf` answers with a translation whose `requestState` is `ACTIVE`; `GET /translations/{id}` moves to `DONE` (with `resultExternalDataIds`) or `FAILED` (with `failureReason`). With `storeInDocument: false` the file is downloaded from `GET /documents/d/{did}/externaldata/{fid}`. Onshape asks for backoff when polling; Hawk Shop waits 2, 3, 5, 8, 13, 20 and then 30 seconds, at most ten checks. There is no synchronous assembly glTF endpoint; Part Studios have one.
+  - Label: documented
+  - Source: [Import & Export](https://onshape-public.github.io/docs/api-adv/translation/)
+  - Relied on by: `ensureAssemblyModel`, `EXPORT_POLL_DELAYS_SECONDS`
+
+- **The exported file's format is not documented.** It may be a binary `.glb`, a `.gltf` JSON, or a zip holding either. The docs' assembly example names the result `Assembly 1.zip`. Hawk Shop stores all three, keeps zip entries at their relative paths so a `.gltf` finds its `.bin`, and drops entries that would leave the model's folder.
+  - Label: unverified
+  - Source: [Import & Export](https://onshape-public.github.io/docs/api-adv/translation/) shows a zip tab; no format is stated
+  - Relied on by: `storeModelFile`
+
+- **glTF nodes follow the assembly tree and are named after instances (`Swerve Module <1>`).** The viewer slides mated parts apart along their mate axes, fans out the rest along the node tree, and finds a step's sub-assembly or a part by instance name. three.js keeps the original name in `userData.name` and rewrites `name`, so both are compared. A step or part whose node isn't found is shown without a picture, and the explode still works on whatever tree the file has.
+  - Label: unverified
+  - Source: not documented
+  - Relied on by: `ExplodedViewer` (`indexNames`, `findNode`, `prepareExplode`)

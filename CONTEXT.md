@@ -50,3 +50,15 @@ _Avoid_: Subsystem, mechanism, document, folder (when referring to a project)
 **Miscellaneous**:
 The built-in project for one-off parts that serve no named piece of work. It always exists and cannot be renamed or removed.
 _Avoid_: No project, unassigned, Other
+
+**Build instructions**:
+A set of step-by-step assembly instructions made from one Onshape assembly at one released version, with an exploded view, a parts list and steps. The team can have any number of sets, and several can come from the same version.
+_Avoid_: Assembly guide, manual, work instructions
+
+**Step**:
+One sub-assembly to build, or the top-level assembly as the last step. Identical sub-assemblies share one step with a quantity to build. Steps run innermost first.
+_Avoid_: Stage, phase
+
+**Template text**:
+Text members own in a set of build instructions: its "Before you start" block and each step's "Changes and additions". New sets copy the team template, and regenerating Claude's text never changes template text.
+_Avoid_: Notes (which means submitter notes on a card)
