@@ -5,7 +5,9 @@ import { getEquipment } from "../server/equipmentApi/equipment";
 import { WORKFLOW_COLUMN_IDS } from "../server/kanbanApi/columnTypes";
 import { partHref } from "../lib/phone";
 import { differenceInCalendarDays, parseISO } from "date-fns";
+import { countInstructionSets } from "../server/instructions/repository";
 import {
+  BookOpen,
   ChartColumn,
   ChevronRight,
   Inbox,
@@ -30,6 +32,7 @@ const [cardResult, equipmentResult] = await Promise.all([
 ]);
 const cards = cardResult.cards;
 const equipment = equipmentResult.equipment;
+const instructionSetCount = countInstructionSets();
 
 const { backlog, inProgress, review, done } = WORKFLOW_COLUMN_IDS;
 const inColumn = (id: string) => cards.filter((card) => card.column_id === id);
@@ -120,6 +123,13 @@ const groups = [
         label: "My parts",
         body: "Parts you released from Onshape and where they are.",
         stat: `${mine.length} active`,
+      },
+      {
+        href: "/instructions",
+        icon: BookOpen,
+        label: "Build instructions",
+        body: "Step-by-step assembly guides made from Onshape assemblies.",
+        stat: plural(instructionSetCount, "set"),
       },
     ],
   },

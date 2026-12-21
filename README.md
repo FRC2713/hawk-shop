@@ -16,6 +16,10 @@ The matching gateway and Compose changes are in [deploy/hawk-suite-auth.patch](d
 
 The optional `/mcp` endpoint lets authenticated clients inspect released work, assign Backlog parts to machines, prioritize queues and use the shop workflow. Clients connect through OAuth and Hawk Suite consent, with the same setup as Hawk Eye. Members manage access through Connected apps. MCP tools make no Onshape calls. See [docs/mcp.md](docs/mcp.md) for setup and gateway routing.
 
+## Build instructions
+
+`/instructions` holds step-by-step build instructions, as many sets as the team needs. Paste a link to a released version of an Onshape assembly. Shop reads the assembly, exports its 3D model once per version, and shows it with an explode slider. The browser takes pictures of the whole assembly, each step and each part. There is one step per sub-assembly, innermost first. With `ANTHROPIC_API_KEY` set, Claude writes each step's text from the parts, joints and pictures. Each set has its own "Before you start" text, and each step has a "Changes and additions" box. Both start from the team template. Regenerating never replaces them. See [docs/ONSHAPE.md](docs/ONSHAPE.md#build-instructions) for the Onshape calls this makes.
+
 ## Setup
 
 Use Node 24 or later and npm 11.
@@ -50,6 +54,7 @@ Onshape webhooks are optional. With `ONSHAPE_WEBHOOK_SECRET` and `ONSHAPE_WEBHOO
 | `ONSHAPE_DAILY_CALL_LIMIT`                  | unset (no limit)                                  | Daily ceiling on Onshape calls (UTC); once reached, reads are served from cache even if stale and uncached requests answer 503 |
 | `ONSHAPE_WEBHOOK_SECRET`                    | unset                                             | Optional shared secret for Onshape webhook deliveries                                                                          |
 | `ONSHAPE_WEBHOOK_BASE_URL`                  | unset                                             | Public origin Onshape can reach; webhooks need it and the secret                                                               |
+| `ANTHROPIC_API_KEY`                         | unset                                             | Optional Claude API key; Claude writes build instruction steps only when it is set                                             |
 | `DATA_DIR`                                  | `./data`, `/data` in Docker                       | Database and uploads root                                                                                                      |
 | `DATABASE_PATH`                             | `$DATA_DIR/hawk-shop.db`                          | SQLite path override                                                                                                           |
 | `UPLOADS_DIR`                               | `$DATA_DIR/uploads`                               | Upload path override                                                                                                           |

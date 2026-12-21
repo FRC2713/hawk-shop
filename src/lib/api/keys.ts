@@ -67,4 +67,10 @@ export const queryKeys = {
     version: (documentId: string, versionId: string) =>
       ["onshape-version", documentId, versionId] as const,
   },
+  instructions: {
+    /** Prefix of `detail`, so invalidating it refreshes every open set too. */
+    all: () => ["instructions"] as const,
+    detail: (id: string) => ["instructions", id] as const,
+    template: () => ["instructions-template"] as const,
+  },
 } as const;
