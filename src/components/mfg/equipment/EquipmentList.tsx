@@ -128,6 +128,13 @@ export function EquipmentList({ equipment, groupBy }: EquipmentListProps) {
                         </span>
                       </span>
                     </a>
+                    <a
+                      className="inline-flex min-h-11 items-center px-3 text-sm font-semibold text-[var(--link)] hover:underline"
+                      href={`/station/${encodeURIComponent(item.id)}`}
+                      aria-label={`Open station for ${item.name}`}
+                    >
+                      Open station
+                    </a>
                   </li>
                 );
               })}

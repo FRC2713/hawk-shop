@@ -162,6 +162,13 @@
       "when": 1795145849775,
       "tag": "0022_dapper_epoch",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1797855870425,
+      "tag": "0023_station_checkins",
+      "breakpoints": true
     }
   ]
 }

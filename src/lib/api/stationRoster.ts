@@ -4,28 +4,29 @@ import { queryKeys } from "./keys";
 
 export type StationMember = { onshape_user_id: string; name: string | null };
 type Roster = { shop_day: string; members: StationMember[] };
-const path = (id: string) => `/api/processes/${encodeURIComponent(id)}/roster`;
+const path = (id: string) =>
+  `/api/equipment/${encodeURIComponent(id)}/checkins`;
 export function stationRosterQuery(id: string) {
   return queryOptions({
     queryKey: queryKeys.kanban.stationRoster(id),
     queryFn: () =>
       apiFetch<Roster>(path(id), {
-        fallbackError: "Failed to load today's members",
+        fallbackError: "Failed to load check-ins",
       }),
   });
 }
-export function removeStationMember(processId: string, userId: string) {
-  return apiFetch<Roster>(path(processId), {
+export function removeStationMember(machineId: string, userId: string) {
+  return apiFetch<Roster>(path(machineId), {
     method: "DELETE",
     json: { userId },
-    fallbackError: "Failed to remove member",
+    fallbackError: "Failed to check out",
   });
 }
 
-export function pickStationMember(processId: string, userId: string) {
-  return apiFetch<Roster>(path(processId), {
+export function pickStationMember(machineId: string, userId: string) {
+  return apiFetch<Roster>(path(machineId), {
     method: "POST",
     json: { userId },
-    fallbackError: "Failed to add member to today's list",
+    fallbackError: "Failed to check in",
   });
 }

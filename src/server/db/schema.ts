@@ -618,3 +618,19 @@ export const oauthRateLimits = sqliteTable("oauth_rate_limits", {
   tokens: real("tokens").notNull(),
   updated_at: text("updated_at").notNull(),
 });
+
+export const stationCheckins = sqliteTable(
+  "station_checkins",
+  {
+    machine_id: text("machine_id")
+      .notNull()
+      .references(() => equipment.id, { onDelete: "cascade" }),
+    user_id: text("user_id")
+      .notNull()
+      .references(() => users.onshape_user_id, { onDelete: "cascade" }),
+    shop_day: text("shop_day").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.machine_id, table.shop_day, table.user_id] }),
+  ]
+);

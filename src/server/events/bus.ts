@@ -13,7 +13,12 @@ import { EventEmitter } from "node:events";
  */
 
 export type KanbanEvent = {
-  table: "kanban_cards" | "kanban_config" | "projects" | "station_roster";
+  table:
+    | "kanban_cards"
+    | "kanban_config"
+    | "projects"
+    | "station_roster"
+    | "station_checkins";
   action: "insert" | "update" | "delete";
   id?: string;
 };

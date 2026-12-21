@@ -128,6 +128,10 @@ export const migrationFixtures: SeedFixture = {
     { bucket: "token:two", tokens: 1, updated_at: updated },
   ],
 
+  station_checkins: [
+    { machine_id: "machine-a", user_id: "user-a", shop_day: "2026-01-02" },
+    { machine_id: "machine-a", user_id: "user-b", shop_day: "2026-01-02" },
+  ],
   station_roster: [
     {
       user_id: "user-a",

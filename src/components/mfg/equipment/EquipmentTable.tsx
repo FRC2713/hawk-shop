@@ -81,6 +81,13 @@ export function EquipmentTable({
                           {item.location}
                         </div>
                       )}
+                      <a
+                        className="block text-sm text-[var(--link)] hover:underline"
+                        href={`/station/${encodeURIComponent(item.id)}`}
+                        aria-label={`Open station for ${item.name}`}
+                      >
+                        Open station
+                      </a>
                     </th>
                     <td className="px-4 py-3 whitespace-nowrap">
                       {machineStatusLabels[item.machine_status]}

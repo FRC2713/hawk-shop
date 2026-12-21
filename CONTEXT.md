@@ -24,6 +24,9 @@ A message in the team's designated Slack channel reporting a status change and m
 **Status history**:
 The permanent record of a card's status changes; unlike status notifications, it is never deleted.
 
+**Station screen**:
+A shared display for one machine. Members check in by name for the shop day. Its work queue contains parts assigned to that machine until they enter Review or Done. Changing a status here keeps the existing assignee, including when nobody is assigned.
+
 **Machine queue**:
 The parts a machine could make next: Backlog parts assigned to that machine, and Backlog parts in the process queue of any of its processes. Derived, never stored. Parts a mentor positioned come first, in that order, whether assigned or waiting; then its unpositioned assigned parts; then unpositioned waiting parts, each oldest release first, then due date. A waiting part's place is shared by every machine whose queue it is in, and reordering one machine never clears it. A part's place is dropped when its machine changes. A machine in maintenance, or lacking all of a part's processes, can't take that part.
 _Avoid_: Machine backlog, job list
@@ -33,7 +36,7 @@ Backlog parts with a process but no machine, waiting for any machine that does t
 _Avoid_: Unassigned, pool
 
 **Claim**:
-To become a part's assignee and move it from Backlog to In Progress in one action, optionally for another member at a shared station. A part claimed from a process queue takes the claiming machine. Unclaiming clears the assignee and returns the part to Backlog, keeping its machine. A part has one claimant: claiming someone else's part fails.
+To become a part's assignee and move it from Backlog to In Progress in one action. A part claimed from a process queue takes the claiming machine. Unclaiming clears the assignee and returns the part to Backlog, keeping its machine. A part has one claimant: claiming someone else's part fails.
 _Avoid_: Take, grab, assign (when the person assigns themselves)
 
 **Send back**:
