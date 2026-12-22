@@ -141,7 +141,7 @@ export function minRefreshMs(): number {
  * A stable digest of a Part Studio read: each part's id and microversion,
  * order-independent. Two reads with the same fingerprint saw the same parts.
  */
-function partStudioFingerprint(parts: BtPartMetadataInfo[]): string {
+export function partStudioFingerprint(parts: BtPartMetadataInfo[]): string {
   const entries = parts
     .map((part) => [
       String(part?.partId ?? ""),

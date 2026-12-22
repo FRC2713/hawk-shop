@@ -49,6 +49,7 @@ export type OnshapeUsageLabel =
   | "parts"
   | "version"
   | "version-create"
+  | "mass-properties"
   | "thumbnail"
   | "metadata-read"
   | "metadata-write"
