@@ -3,6 +3,9 @@ import AppLayout from "../layouts/AppLayout.astro";
 import EmbeddedConnect from "../components/app/EmbeddedConnect.astro";
 import Parts from "../components/islands/Parts";
 import { isOnshapeConfigured } from "../lib/onshapeApi/auth";
+import { partStudioFreshness } from "../lib/onshapeApi/partStudioFreshness";
+import type { ReleasePanelData } from "../lib/releasePanel";
+import { releasePanel } from "../onshape_connector/releasePanel.server";
 import type { PartsPageSearchParams } from "../onshape_connector/utils/types";
 Astro.response.headers.set(
   "Content-Security-Policy",
@@ -21,14 +24,27 @@ const complete =
   queryParams.documentId && queryParams.instanceId && queryParams.elementId;
 const authenticated = Boolean(Astro.locals.identity);
 const connected = authenticated && isOnshapeConfigured();
+let initialData: ReleasePanelData | undefined;
+if (complete && connected) {
+  // Never hold the page for Onshape. A cached Part Studio is sent with the
+  // page; otherwise the read starts now and the island's request, a moment
+  // later, shares it. The island reports a failure, so it's ignored here.
+  const cached = partStudioFreshness.isCached(queryParams);
+  const loading = releasePanel(queryParams).catch(() => undefined);
+  if (cached) initialData = await loading;
+}
 ---
 
-<AppLayout title="Onshape parts" workspace phone="plain">
+<AppLayout
+  title="Onshape parts"
+  workspace
+  phone={authenticated ? "panel" : "plain"}
+>
   {
     !authenticated ? (
       <EmbeddedConnect />
     ) : complete && connected ? (
-      <Parts queryParams={queryParams} client:load />
+      <Parts queryParams={queryParams} initialData={initialData} client:load />
     ) : (
       <main class="mx-auto max-w-xl space-y-4 p-6">
         <p>

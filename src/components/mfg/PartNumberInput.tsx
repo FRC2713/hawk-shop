@@ -6,18 +6,17 @@ import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { partActions } from "~/lib/api";
-import type { BtPartMetadataInfo } from "~/lib/onshapeApi/generated-wrapper";
 import type { PartsPageSearchParams } from "~/onshape_connector/utils/types";
 
 interface PartNumberInputProps {
-  part: BtPartMetadataInfo;
+  partId: string;
   queryParams: PartsPageSearchParams;
 }
 
 /**
  * Component for setting/displaying part number
  */
-export function PartNumberInput({ part, queryParams }: PartNumberInputProps) {
+export function PartNumberInput({ partId, queryParams }: PartNumberInputProps) {
   const [partNumberInput, setPartNumberInput] = useState("");
   const queryClient = useQueryClient();
 
@@ -55,7 +54,7 @@ export function PartNumberInput({ part, queryParams }: PartNumberInputProps) {
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     updatePartNumber.mutate({
-      partId: part.partId || part.id || "",
+      partId,
       partNumber: partNumberInput,
       documentId: queryParams.documentId || "",
       instanceType: queryParams.instanceType,
@@ -67,19 +66,15 @@ export function PartNumberInput({ part, queryParams }: PartNumberInputProps) {
   // Show input form
   return (
     <div className="space-y-2">
-      <Label
-        htmlFor={`part-number-${part.partId || part.id}`}
-        className="text-xs"
-      >
+      <Label htmlFor={`part-number-${partId}`} className="text-xs">
         Part Number:
       </Label>
       <form onSubmit={handleSubmit} className="flex gap-2">
         <Input
-          id={`part-number-${part.partId || part.id}`}
+          id={`part-number-${partId}`}
           name="partNumber"
           value={partNumberInput}
           onChange={(e) => {
-            console.log("[PartNumberInput] Input changed:", e.target.value);
             setPartNumberInput(e.target.value);
           }}
           placeholder="Enter part number"

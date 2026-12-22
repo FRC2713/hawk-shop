@@ -30,6 +30,7 @@ import {
   onshapeCacheRows,
   onshapeReadsInFlight,
   patchOnshapeCache,
+  readOnshapeCache,
   setOnshapeCacheExpiries,
 } from "./cache";
 import { onshapeRead } from "./gateway";
@@ -45,6 +46,31 @@ export type PartStudio = {
   instanceId: string;
   elementId: string;
 };
+
+/** A part as this module returns it. */
+export type OnshapePart = BtPartMetadataInfo & {
+  /** Onshape unfolds this part: it was modelled as sheet metal. */
+  hasFlatPattern?: true;
+};
+
+/**
+ * `includeFlatParts` lists a sheet metal part twice: folded, and as a flattened
+ * body that names it in `unflattenedPartId`. Callers want one entry per part,
+ * so the flat ones are dropped and leave a mark on the part they unfold.
+ */
+function foldFlatParts(parts: BtPartMetadataInfo[]): OnshapePart[] {
+  if (!Array.isArray(parts)) return parts;
+  const flat = parts.filter((part) => part?.isFlattenedBody);
+  if (!flat.length) return parts;
+  const unfolded = new Set(flat.map((part) => part.unflattenedPartId));
+  return parts
+    .filter((part) => !part?.isFlattenedBody)
+    .map((part) =>
+      part?.partId && unfolded.has(part.partId)
+        ? { ...part, hasFlatPattern: true }
+        : part
+    );
+}
 
 /** What a successful write changed on one part. */
 type PartPatch = { partNumber: string };
@@ -141,18 +167,23 @@ export function partStudioPath({
  * hears about a workspace read that reached Onshape (a cache hit says nothing
  * about whether the document changed).
  */
-async function get(partStudio: PartStudio): Promise<BtPartMetadataInfo[]> {
+async function get(partStudio: PartStudio): Promise<OnshapePart[]> {
   const { documentId, instanceType, elementId } = partStudio;
   let upstream = false;
-  const parts = await onshapeRead<BtPartMetadataInfo[]>({
+  const read = await onshapeRead<BtPartMetadataInfo[]>({
     label: LABEL,
     onUpstream: () => (upstream = true),
     cache: { key: keyOf(partStudio), ttlMs: ttlMs(instanceType) },
     request: {
       path: `/v12/parts/${partStudioPath(partStudio)}`,
-      query: { withThumbnails: true, includePropertyDefaults: true },
+      query: {
+        withThumbnails: true,
+        includePropertyDefaults: true,
+        includeFlatParts: true,
+      },
     },
   });
+  const parts = foldFlatParts(read);
   if (upstream && instanceType === "w" && Array.isArray(parts))
     onshapeWebhookUpkeep.workspaceObserved(
       documentId,
@@ -160,6 +191,12 @@ async function get(partStudio: PartStudio): Promise<BtPartMetadataInfo[]> {
       partStudioFingerprint(parts)
     );
   return parts;
+}
+
+/** Whether `get` would answer from the cache, without calling Onshape. */
+function isCached(partStudio: PartStudio): boolean {
+  const cached = readOnshapeCache(keyOf(partStudio));
+  return cached.hit && !cached.expired;
 }
 
 /**
@@ -249,4 +286,4 @@ function discard(partStudio: PartStudio): void {
   invalidateOnshapeCache(keyOf(partStudio));
 }
 
-export const partStudioFreshness = { get, changed, wrote, discard };
+export const partStudioFreshness = { get, isCached, changed, wrote, discard };

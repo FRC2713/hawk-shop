@@ -1398,8 +1398,8 @@ test(
   "connector search shares dimension and part-number matching while retaining fuzzy and substring search",
   { timeout: 30000 },
   async () => {
-    // A second local server enables the connector island. Browser fixtures answer
-    // CAD requests, so these placeholder credentials never leave the machine.
+    // A second local server enables the connector island. Its Part Studio is
+    // already in the Onshape cache, so nothing leaves the machine.
     const socket = createServer();
     await new Promise<void>((resolve) =>
       socket.listen(0, "127.0.0.1", resolve)
@@ -1445,14 +1445,13 @@ test(
       assert.ok(ready, "Connector fixture server started");
       browser = await chromium.launch({ headless: true });
       const page = await browser.newPage({ extraHTTPHeaders: identity });
-      let bracketName = "Connector bracket 0.5";
-      await page.route("**/api/onshape/**", async (route) => {
-        assert.equal(
-          new URL(route.request().url()).pathname,
-          "/api/onshape/parts"
-        );
-        await route.fulfill({
-          json: [
+      const cachePart = (bracketName: string) => {
+        const db = new Database(join(data, "hawk-shop.db"));
+        db.prepare(
+          "INSERT OR REPLACE INTO onshape_api_cache(cache_key,payload,created_at,expires_at) VALUES (?,?,?,NULL)"
+        ).run(
+          "parts::fixture::w::fixture::fixture",
+          JSON.stringify([
             { partId: "bracket", name: bracketName, partNumber: "2713-24-112" },
             {
               partId: "plate",
@@ -1464,23 +1463,28 @@ test(
               name: "Connector spacer 1/2",
               partNumber: "2713-24-114",
             },
-          ],
-        });
-      });
+            // Search appears once a Part Studio is long enough to need it.
+            ...Array.from({ length: 6 }, (_, index) => ({
+              partId: `filler${index}`,
+              name: `Filler ${index}`,
+            })),
+          ]),
+          new Date().toISOString()
+        );
+        db.close();
+      };
+      cachePart("Connector bracket 0.5");
       await page.goto(
         connectorOrigin +
           "/onshape_connector?documentId=fixture&instanceId=fixture&elementId=fixture"
       );
-      const search = page.getByPlaceholder("Search parts...");
+      const search = page.getByPlaceholder("Search parts");
       const bracket = page.getByText("Connector bracket 0.5", { exact: true });
       const plate = page.getByText("Connector plate", { exact: true });
       const spacer = page.getByText("Connector spacer 1/2", { exact: true });
       await expect(bracket).toBeVisible();
       const searchFor = async (query: string) => {
         await search.fill(query);
-        await expect(
-          page.getByText("Searching...", { exact: true })
-        ).toHaveCount(0);
       };
       await searchFor("1/2 bracket");
       await expect(bracket).toBeVisible();
@@ -1509,12 +1513,12 @@ test(
       await search.fill("   ");
       await expect(bracket).toBeVisible();
       await expect(plate).toBeVisible();
-      await page.getByRole("button", { name: "Clear search" }).click();
-      await expect(search).toHaveValue("");
+      await search.fill("");
       await expect(spacer).toBeVisible();
       // The server can return edited metadata without changing any part ids.
-      bracketName = "Renamed connector bracket 0.5";
-      await page.getByRole("button", { name: "Refresh data" }).click();
+      const bracketName = "Renamed connector bracket 0.5";
+      cachePart(bracketName);
+      await page.getByRole("button", { name: "Refresh" }).click();
       await expect(page.getByText(bracketName, { exact: true })).toBeVisible();
       await search.fill("renamed");
       await expect(page.getByText(bracketName, { exact: true })).toBeVisible();

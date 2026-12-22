@@ -232,21 +232,19 @@ test(
       assert.equal(embedded.sameSite, "None");
       assert.equal(embedded.partitionKey, "https://onshape.com");
 
+      // Plain aluminum with no telling name: the member picks the process.
+      const release = frame.getByRole("button", { name: "Release IFRAME-001" });
+      await expect(release).toBeDisabled();
       await frame
-        .getByRole("button", { name: "Release", exact: true })
-        .first()
+        .getByRole("button", { name: /^Change processes for IFRAME-001/ })
         .click();
-      await expect(frame.getByRole("dialog")).toBeVisible();
       await frame
         .getByRole("button", { name: "Fixture machining", exact: true })
         .click();
       await frame.getByRole("combobox", { name: "Project" }).click();
       await frame.getByRole("option", { name: "Miscellaneous" }).click();
-      await frame.getByLabel("Quantity to make", { exact: true }).fill("4");
-      await frame
-        .getByRole("dialog")
-        .getByRole("button", { name: /^Release( \d+)?$/ })
-        .click();
+      await frame.getByLabel("Quantity of IFRAME-001").fill("4");
+      await release.click();
       await expect
         .poll(async () => {
           const database = new Database(join(data, "hawk-shop.db"));

@@ -48,6 +48,7 @@ import { positiveIntEnv } from "./remaining";
 export type OnshapeUsageLabel =
   | "parts"
   | "version"
+  | "version-create"
   | "thumbnail"
   | "metadata-read"
   | "metadata-write"

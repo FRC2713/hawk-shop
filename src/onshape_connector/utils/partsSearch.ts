@@ -1,9 +1,10 @@
 import Fuse from "fuse.js";
 import { buildSearchIndex, searchTerms } from "../../lib/search";
-import type { BtPartMetadataInfo } from "../../lib/onshapeApi/generated-wrapper";
+
+type SearchablePart = { name?: string; partNumber?: string | null };
 
 /** Build once per metadata snapshot; search without fetching more CAD data. */
-export function buildPartsSearch(parts: BtPartMetadataInfo[]) {
+export function buildPartsSearch<T extends SearchablePart>(parts: T[]) {
   const entries = parts.map((part, position) => ({
     id: String(position),
     part,
@@ -20,7 +21,7 @@ export function buildPartsSearch(parts: BtPartMetadataInfo[]) {
     includeScore: true,
   });
   return {
-    search(query: string): BtPartMetadataInfo[] {
+    search(query: string): T[] {
       const terms = searchTerms(query);
       if (!terms.length) return parts;
       const sharedScores = new Map(

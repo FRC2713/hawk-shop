@@ -1,6 +1,8 @@
 import "virtual:hawk-shop/server-only";
-import type { BtPartMetadataInfo } from "~/lib/onshapeApi/generated-wrapper";
-import { partStudioFreshness } from "~/lib/onshapeApi/partStudioFreshness";
+import {
+  partStudioFreshness,
+  type OnshapePart,
+} from "~/lib/onshapeApi/partStudioFreshness";
 import { onshapeWebhookUpkeep } from "~/lib/onshapeApi/webhooks";
 import type { PartsPageSearchParams } from "./types";
 
@@ -20,7 +22,7 @@ import type { PartsPageSearchParams } from "./types";
  */
 export async function fetchPartsFromOnshape(
   queryParams: PartsPageSearchParams
-): Promise<BtPartMetadataInfo[]> {
+): Promise<OnshapePart[]> {
   const { documentId, instanceType, instanceId, elementId } = queryParams;
   const parts = await partStudioFreshness.get({
     documentId,
