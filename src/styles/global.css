@@ -400,6 +400,7 @@ h2 {
 }
 @media (max-width: 63.999rem) {
   .phone-tabs-layout .app-navigation,
+  .phone-plain-layout .app-navigation,
   .phone-tabs-layout .app-footer,
   .phone-page-layout .app-header,
   .phone-page-layout .app-footer {
