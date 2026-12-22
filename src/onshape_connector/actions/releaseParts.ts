@@ -1,0 +1,225 @@
+import "virtual:hawk-shop/server-only";
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import { partThumbnailHref, thumbnailProxyUrl } from "~/lib/api/onshape";
+import { onshapeOperation, onshapeWrite } from "~/lib/onshapeApi/gateway";
+import type { BtVersionInfo } from "~/lib/onshapeApi/generated-wrapper";
+import {
+  partStudioFreshness,
+  type OnshapePart,
+} from "~/lib/onshapeApi/partStudioFreshness";
+import type { ReleaseRequest, ReleaseResponse } from "~/lib/releasePanel";
+import type { SessionActor } from "~/lib/sessionActor";
+import {
+  materialSnapshot,
+  versionNameSnapshot,
+} from "~/server/kanbanApi/cardSnapshot";
+import { createCard, UnknownProjectError } from "~/server/kanbanApi/cards";
+import { logServerError } from "~/server/errors";
+import { cardsByPartNumber } from "../releasePanel.server";
+import { findPart } from "../utils/findPart";
+import { checkPartForRelease } from "../utils/partEligibility";
+import { fetchPartsFromOnshape } from "../utils/partsQuery.server";
+import { getCardVersionId } from "../utils/versionUtils";
+
+const id = z.string().min(1);
+export const releaseRequestSchema = z.object({
+  documentId: id,
+  instanceType: z.enum(["w", "v"], {
+    error: "Parts can only be released from an Onshape version or workspace.",
+  }),
+  instanceId: id,
+  elementId: id,
+  projectId: z.string({ error: "Pick a project" }).min(1, "Pick a project"),
+  dueDate: z.iso.date().optional(),
+  parts: z
+    .array(
+      z.object({
+        partId: id,
+        quantity: z
+          .number()
+          .int("Quantity must be a whole number")
+          .positive("Make at least 1"),
+        processIds: z.array(id).min(1, "Pick at least one process"),
+        again: z.boolean().optional(),
+      })
+    )
+    .min(1, "Pick a part to release")
+    .refine(
+      (parts) =>
+        new Set(parts.map((part) => part.partId)).size === parts.length,
+      "A part is listed twice"
+    ),
+}) satisfies z.ZodType<ReleaseRequest>;
+
+function versionNameFor(parts: OnshapePart[]): string {
+  const more = parts.length > 1 ? ` + ${parts.length - 1} more` : "";
+  const when = new Date().toISOString().slice(0, 16).replace("T", " ");
+  return `Release ${parts[0]!.partNumber}${more} (${when} UTC)`;
+}
+
+/** Cut a version of the workspace as it is now. */
+async function createVersion(
+  documentId: string,
+  workspaceId: string,
+  name: string
+) {
+  const version = await onshapeWrite<BtVersionInfo | null>({
+    label: "version-create",
+    request: {
+      path: `/v12/documents/d/${encodeURIComponent(documentId)}/versions`,
+      body: {
+        documentId,
+        workspaceId,
+        name,
+        description: "Created by Hawk Shop to release parts to manufacturing.",
+      },
+    },
+  });
+  if (!version?.id)
+    throw new Error(
+      "Onshape did not confirm the new version. Check the version history before releasing again."
+    );
+  return { id: version.id, name: version.name || name };
+}
+
+/**
+ * Release parts to the board. Every card still comes from a frozen version: a
+ * workspace release cuts one first, then reads the parts back from it, so the
+ * card records what the shop will build and not what the panel last showed.
+ *
+ * Parts are checked before the version is cut, so a refused release leaves
+ * nothing behind in Onshape. One part failing doesn't stop the others.
+ */
+export async function releaseParts(
+  request: ReleaseRequest,
+  actor: SessionActor
+): Promise<ReleaseResponse> {
+  const { documentId, elementId, instanceType, instanceId } = request;
+  const scope = {
+    documentId,
+    elementId,
+    instanceId,
+    instanceType: instanceType as "w" | "v",
+    elementType: "PARTSTUDIO",
+  };
+  const results: ReleaseResponse["results"] = [];
+  const fail = (partId: string, error: string) => {
+    results.push({ partId, error });
+    return [];
+  };
+
+  const shown = await fetchPartsFromOnshape(scope);
+  const cards = cardsByPartNumber(shown);
+  const accepted = request.parts.flatMap((wanted) => {
+    const part = findPart(shown, wanted.partId);
+    if (!part)
+      return fail(wanted.partId, "This part is no longer in the Part Studio.");
+    const known = cards.get(part.partNumber ?? "") ?? [];
+    const matchingCard =
+      instanceType === "v"
+        ? known.find((card) => {
+            const version = getCardVersionId(card);
+            return !version || version === instanceId;
+          })
+        : undefined;
+    const errors = checkPartForRelease(part, { matchingCard }).filter(
+      (issue) => issue.severity === "error"
+    );
+    if (errors.length)
+      return fail(
+        wanted.partId,
+        errors.map((issue) => issue.message).join(" ")
+      );
+    if (known.length && !wanted.again)
+      return fail(
+        wanted.partId,
+        "Someone already released this part number. Refresh, then use Release again if you need another."
+      );
+    return [{ wanted, part }];
+  });
+  if (!accepted.length) return { createdVersion: null, results };
+
+  let version: { id: string; name: string | undefined };
+  let released = shown;
+  let createdVersion: ReleaseResponse["createdVersion"] = null;
+  if (instanceType === "w") {
+    // One budget check for both calls, so a version is never cut and stranded.
+    [createdVersion, released] = await onshapeOperation(async () => {
+      const created = await createVersion(
+        documentId,
+        instanceId,
+        versionNameFor(accepted.map(({ part }) => part))
+      );
+      const parts = await fetchPartsFromOnshape({
+        ...scope,
+        instanceType: "v",
+        instanceId: created.id,
+      });
+      return [created, parts] as const;
+    });
+    version = createdVersion;
+  } else {
+    version = {
+      id: instanceId,
+      name: (await versionNameSnapshot(documentId, instanceId)) ?? undefined,
+    };
+  }
+
+  for (const { wanted, part: before } of accepted) {
+    const part = findPart(released, wanted.partId);
+    if (
+      !part ||
+      part.partNumber !== before.partNumber ||
+      materialSnapshot(part) !== materialSnapshot(before)
+    ) {
+      // The panel was showing an out-of-date read: the member approved
+      // processes for a different part than the version holds.
+      partStudioFreshness.discard(scope);
+      fail(
+        wanted.partId,
+        "This part changed in Onshape after the panel loaded. Check it, then release again."
+      );
+      continue;
+    }
+    // Same microversion, same picture: reuse the one already paid for.
+    const href = partThumbnailHref(
+      before.microversionId && before.microversionId === part.microversionId
+        ? before
+        : part
+    );
+    try {
+      const card = await createCard(
+        {
+          id: `card-${randomUUID()}`,
+          title: part.partNumber!,
+          releaseIssues: checkPartForRelease(part),
+          imageUrl: href ? thumbnailProxyUrl({ url: href }) : "",
+          processIds: wanted.processIds,
+          projectId: request.projectId,
+          quantityToMake: wanted.quantity,
+          dueDate: request.dueDate,
+          onshapeDocumentId: documentId,
+          onshapeInstanceType: "v",
+          onshapeInstanceId: version.id,
+          onshapeElementId: elementId,
+          onshapePartId: wanted.partId,
+          onshapeVersionId: version.id,
+          onshapeMicroversionId: part.microversionId,
+          onshapeMaterial: materialSnapshot(part),
+          onshapeVersionName: version.name,
+        },
+        actor
+      );
+      results.push({ partId: wanted.partId, cardId: card.id });
+    } catch (error) {
+      if (error instanceof UnknownProjectError)
+        fail(wanted.partId, "That project no longer exists. Pick another.");
+      else {
+        const errorId = logServerError("RELEASE", error);
+        fail(wanted.partId, `Could not add this part. (Error ${errorId})`);
+      }
+    }
+  }
+  return { createdVersion, results };
+}

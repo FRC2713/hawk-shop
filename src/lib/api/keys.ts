@@ -1,4 +1,4 @@
-/** The four ids that identify a Part Studio to `/api/onshape/parts`. */
+/** The four ids that identify a Part Studio. */
 type OnshapePartsScope = {
   documentId: string;
   instanceType: string;
@@ -49,22 +49,15 @@ export const queryKeys = {
     columns: () => ["kanban-columns"] as const,
   },
   onshape: {
-    partsScope: (params: OnshapePartsScope) =>
+    // Outside "kanban-cards": a board event must not re-read a Part Studio,
+    // which can cost an Onshape call for every panel left open.
+    releasePanel: (params: OnshapePartsScope) =>
       [
-        "onshape-parts",
+        "onshape-release-panel",
         params.documentId,
         params.instanceType,
         params.instanceId,
         params.elementId,
       ] as const,
-    /**
-     * `withThumbnails` is part of the key on purpose: the two callers of
-     * `/api/onshape/parts` ask for different payloads, and leaving it out let
-     * whichever query ran first serve the other one from cache.
-     */
-    parts: (params: OnshapePartsScope, withThumbnails: boolean) =>
-      [...queryKeys.onshape.partsScope(params), withThumbnails] as const,
-    version: (documentId: string, versionId: string) =>
-      ["onshape-version", documentId, versionId] as const,
   },
 } as const;

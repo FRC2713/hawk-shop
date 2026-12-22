@@ -23,35 +23,6 @@ export function extractVersionId(queryParams: PartsPageSearchParams): string {
 }
 
 /**
- * Generate a composite key for part identification
- * Format: "partNumber::versionId"
- * This uniquely identifies a part by both its part number and document version
- */
-export function getPartVersionKey(
-  partNumber: string,
-  versionId: string
-): string {
-  return `${partNumber}::${versionId}`;
-}
-
-/**
- * Parse a composite key back into part number and version ID
- * Returns null if the key format is invalid
- */
-export function parsePartVersionKey(
-  key: string
-): { partNumber: string; versionId: string } | null {
-  const parts = key.split("::");
-  if (parts.length !== 2) {
-    return null;
-  }
-  return {
-    partNumber: parts[0]!,
-    versionId: parts[1]!,
-  };
-}
-
-/**
  * Get version ID from a kanban card
  * Returns the onshape_version_id if available, otherwise falls back to
  * onshape_instance_id when instance_type is 'v'

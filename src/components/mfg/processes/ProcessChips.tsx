@@ -4,7 +4,7 @@ import { cn } from "~/lib/utils";
 import { ProcessIcon } from "./ProcessIcon";
 
 interface ProcessChipsProps {
-  processes: ProcessRow[];
+  processes: Pick<ProcessRow, "id" | "name">[];
   selectedIds: string[];
   onChange: (ids: string[]) => void;
   disabled?: boolean;

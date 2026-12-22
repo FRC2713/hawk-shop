@@ -159,6 +159,16 @@ Some entries come from [FRCDesignApp's ONSHAPE.md](https://github.com/frcdesign/
   - Source: assumption in `VERSION_TTL_MS`
   - Relied on by: `VERSION_TTL_MS` (one week rather than never)
 
+- **`POST /documents/d/{did}/versions` with `documentId`, `workspaceId` and `name` cuts a version of the workspace as it is now and returns it, including its `id`.** Omitting `microversionId` means the current state.
+  - Label: documented (the endpoint and body); unverified (that our key may do it, and that the response's `id` can be read from at once)
+  - Source: [Documents, Create a version](https://onshape-public.github.io/docs/api-adv/documents/); not yet called with our key
+  - Relied on by: `releaseParts`, for a release from a workspace. The version belongs to the key's Onshape account, not the member; the card records the member.
+
+- **A part keeps its `partId` in a version cut from its workspace.**
+  - Label: unverified
+  - Source: assumption in `releaseParts`
+  - Relied on by: `releaseParts`, which finds each part again in the new version. If it's wrong, every part is refused with "changed in Onshape" and no card is made.
+
 ## Parts and metadata
 
 - **The Part Studio parts list takes `withThumbnails`, which is not supported at a microversion.**
@@ -170,6 +180,16 @@ Some entries come from [FRCDesignApp's ONSHAPE.md](https://github.com/frcdesign/
   - Label: documented
   - Source: Onshape OpenAPI spec, `BTPartMetadataInfo.microversionId` (`src/lib/onshapeApi/generated/types.gen.ts`)
   - Relied on by: the release action (`onshape_microversion_id`), the thumbnail route's `partRowKey`, the Part Studio fingerprint behind webhook upkeep (`partStudioFingerprint`)
+
+- **`includeFlatParts=true` also lists a sheet metal part's flattened body, with `isFlattenedBody: true` and the folded part's id in `unflattenedPartId`.** Hawk Shop asks for it on the parts read it already makes, so knowing a part is sheet metal costs nothing extra.
+  - Label: documented (the parameter and fields exist); unverified (that every sheet metal part gets a flat body, and that `unflattenedPartId` equals `partId`)
+  - Source: Onshape OpenAPI spec, `getPartsWMVE` and `BTPartMetadataInfo`, read 2026-12-22; the spec doesn't describe the parameter
+  - Relied on by: `foldFlatParts` in Part Studio freshness, which drops the flat bodies and marks the folded part `hasFlatPattern`. Version reads cached before this parameter was added never expire and carry no flat bodies, so sheet metal in those versions gets no suggestion from it.
+
+- **A part's custom properties arrive in the parts read as `customProperties`, a map of strings.** The spec doesn't say whether the keys are property names or ids, or whether a list property gives its label or its stored value.
+  - Label: documented (the field); unverified (keys, and list values)
+  - Source: Onshape OpenAPI spec, `BTPartMetadataInfo.customProperties`, read 2026-12-22
+  - Relied on by: `namedProcesses`, which ignores the keys and matches values against process names. Give a list property's entries the same label and value.
 
 - **A part's `microversionId` changes when that part changes and only then;** edits to other parts in the same Part Studio leave it alone.
   - Label: unverified
@@ -428,17 +448,45 @@ Hawk Shop's own codes are separate: a missing key pair returns 409 from Hawk Sho
 
 ## Release checks
 
-The connector runs release checks on its loaded part metadata. The add-card
-server action reads the same Part Studio through `fetchPartsFromOnshape` and
-runs the same pure checks. A fresh cached read adds no upstream calls. If the
-cache has expired or been invalidated, the action uses the ordinary cached
-parts fetch; it never requests additional metadata, geometry or mass properties
-for checks. Local manufacturing cards without any CAD coordinates still need
-only Suite identity. Partial CAD coordinates are rejected.
+`GET /api/onshape/release` (`releasePanel`) returns everything the panel shows
+from one cached parts read plus Hawk Shop's own tables. It runs the release
+checks and fills in each part's processes, quantity and project. Processes come
+from the first of these that answers:
+
+1. a custom Onshape property whose whole value is process names, such as
+   `CNC Router` or `Fiber Laser, Press Brake` (`namedProcesses`);
+2. the last release of the same part number, unless its material changed;
+3. `inferProcesses`: sheet metal is laser cut and bent, printable plastics are
+   printed, polycarbonate, acetal and HDPE are routed, acrylic and wood go to
+   the CO2 laser, and a metal solid is guessed only from a telling name (plate,
+   gusset, tube, shaft, spacer). Any other metal solid is left for the member.
+
+The project comes from Onshape's built-in Project property when every part that
+sets it agrees and it names an open project, else from the document's last
+release.
+
+`POST /api/onshape/release` (`releaseParts`) checks every part again on the
+server, then makes the cards. Every card comes from a version. From a workspace
+it cuts one first and reads the parts back from it: two calls however many parts
+are released, admitted together by one budget check. Parts are checked before
+the version is cut, so a refused release leaves nothing in Onshape. A part whose
+number or material differs in the new version is refused, because the member
+approved something else. If the read after the cut fails, the version stays and
+no card is made. A part number that already has a card needs `again: true`.
+
+The page sends the panel's data with the HTML when the Part Studio is cached.
+Otherwise it starts the read while the page loads, and the panel's own request
+shares it. Board events don't refresh the panel, since a refresh can cost a parts
+read. Already released parts stay folded, so their thumbnails aren't fetched.
+
+The older `addCard` action still releases one part from a version and runs the
+same checks; the panel no longer uses it. Local manufacturing cards without any
+CAD coordinates still need only Suite identity. Partial CAD coordinates are
+rejected. No check requests additional metadata, geometry or mass properties.
 
 Placeholder material names default to `Unknown`, `Default` and `Generic`,
 matched after trimming and ignoring case. Callers can replace or disable that
-list with `ReleaseCheckContext.placeholderMaterials`. The add-card action saves
+list with `ReleaseCheckContext.placeholderMaterials`. Both actions save
 only warning-level issues in the card's nullable `release_issues` JSON column.
 Clean releases and local manufacturing cards store null. These are snapshots
 of the server checks at release time: later workspace reads and card edits

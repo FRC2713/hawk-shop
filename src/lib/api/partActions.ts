@@ -2,7 +2,6 @@ import { ApiError, redirectToSignIn } from "./client";
 import type { QueryClient } from "@tanstack/react-query";
 import { queryKeys } from "./keys";
 import type { ActionResponse } from "~/onshape_connector/utils/types";
-import type { BtPartMetadataInfo } from "~/lib/onshapeApi/generated-wrapper";
 
 /**
  * `/api/mfg/parts/actions` — the one endpoint that does not go through
@@ -38,50 +37,6 @@ async function postAction(body: FormData): Promise<ActionResponse> {
   return (await response.json()) as ActionResponse;
 }
 
-/** The Onshape coordinates of the part a card is being created from. */
-export interface OnshapePartRef {
-  documentId: string;
-  instanceType: string;
-  instanceId: string;
-  elementId: string;
-  partId: string;
-}
-
-export interface AddCardInput {
-  partNumber: string;
-  processIds: string[];
-  projectId: string;
-  quantityToMake: number | string;
-  /** ISO `yyyy-MM-dd`; omitted means no due date. */
-  dueDate?: string;
-  onshapePart?: OnshapePartRef;
-  /** The part's microversion from the parts read being released from. */
-  microversionId?: string;
-  rawThumbnailUrl?: string;
-}
-
-export function addCard(input: AddCardInput): Promise<ActionResponse> {
-  const body = new FormData();
-  body.append("action", "addCard");
-  body.append("partNumber", input.partNumber);
-  input.processIds.forEach((id) => body.append("processIds", id));
-  body.append("projectId", input.projectId);
-  body.append("quantityToMake", String(input.quantityToMake));
-  if (input.dueDate) body.append("dueDate", input.dueDate);
-  if (input.onshapePart) {
-    for (const [key, value] of Object.entries(input.onshapePart)) {
-      body.append(key, value);
-    }
-  }
-  if (input.microversionId) {
-    body.append("microversionId", input.microversionId);
-  }
-  if (input.rawThumbnailUrl) {
-    body.append("rawThumbnailUrl", input.rawThumbnailUrl);
-  }
-  return postAction(body);
-}
-
 /**
  * Unlike the others this rejects on failure: its caller drives an optimistic
  * board update and needs a rejected promise to roll back on.
@@ -109,18 +64,6 @@ export async function moveCard(
   return result;
 }
 
-/** An empty `dueDate` clears the date. */
-export function updateDueDate(
-  cardId: string,
-  dueDate: string
-): Promise<ActionResponse> {
-  const body = new FormData();
-  body.append("action", "updateDueDate");
-  body.append("cardId", cardId);
-  body.append("dueDate", dueDate);
-  return postAction(body);
-}
-
 export interface UpdatePartNumberInput {
   partId: string;
   partNumber: string;
@@ -140,26 +83,11 @@ export async function updatePartNumber(
   }
   const result = await postAction(body);
   if (result.success) {
-    // Both thumbnail variants share this Part Studio prefix. The server has
-    // already applied the confirmed number to its cached read, so the edit is
-    // applied here too instead of refetching. Query failures here do not
-    // reject the accepted edit or trigger another write.
-    const affectedParts = { queryKey: queryKeys.onshape.partsScope(input) };
-    // A fetch already in flight may carry the old number: stop it so its
-    // answer cannot land on top of the edit.
-    await queryClient.cancelQueries(affectedParts);
-    queryClient.setQueriesData<BtPartMetadataInfo[]>(affectedParts, (parts) =>
-      parts?.map((part) =>
-        part.partId === input.partId
-          ? { ...part, partNumber: input.partNumber }
-          : part
-      )
-    );
-    // A query still loading its first answer has nothing to patch; it asks
-    // Hawk Shop again, whose cached read already carries the edit.
+    // The server has already applied the confirmed number to its cached read,
+    // so this asks Hawk Shop again without another Onshape call. A fetch in
+    // flight may carry the old number; invalidating cancels it.
     await queryClient.invalidateQueries({
-      ...affectedParts,
-      predicate: (query) => query.state.data === undefined,
+      queryKey: queryKeys.onshape.releasePanel(input),
     });
   }
   return result;
