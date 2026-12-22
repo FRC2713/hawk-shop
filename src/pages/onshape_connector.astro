@@ -31,7 +31,12 @@ if (complete && connected) {
   // later, shares it. The island reports a failure, so it's ignored here.
   const cached = partStudioFreshness.isCached(queryParams);
   const loading = releasePanel(queryParams).catch(() => undefined);
-  if (cached) initialData = await loading;
+  // A cached Part Studio may still need its thicknesses read.
+  if (cached)
+    initialData = await Promise.race([
+      loading,
+      new Promise<undefined>((done) => setTimeout(done, 100, undefined)),
+    ]);
 }
 ---
 

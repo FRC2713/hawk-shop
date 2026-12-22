@@ -20,9 +20,11 @@ import { getKanbanColumns } from "~/server/kanbanApi/config";
 import {
   inferProcesses,
   namedProcesses,
+  needsThickness,
   type AvailableProcess,
 } from "./utils/inferProcesses";
 import { checkPartForRelease } from "./utils/partEligibility";
+import { partThicknesses } from "./utils/partThickness.server";
 import { fetchPartsFromOnshape } from "./utils/partsQuery.server";
 import type { PartsPageSearchParams } from "./utils/types";
 import { getCardVersionId } from "./utils/versionUtils";
@@ -96,7 +98,8 @@ function defaultProject(documentId: string, parts: OnshapePart[]) {
 
 /**
  * Everything the release panel shows, with each part's processes, quantity and
- * project already filled in. Costs at most the one cached parts read.
+ * project already filled in. Costs at most two cached reads: the parts, and
+ * their thickness when a metal solid has nothing better to go on.
  */
 export async function releasePanel(
   scope: PartsPageSearchParams
@@ -117,10 +120,33 @@ export async function releasePanel(
     (row) => row.card_id
   );
 
+  const facts = parts.map((part) => {
+    const material = part.material?.displayName ?? null;
+    const last = part.partNumber && cards.get(part.partNumber)?.[0];
+    // A changed material usually changes the process, so start over.
+    const lastIds =
+      last && (!last.onshape_material || last.onshape_material === material)
+        ? (cardProcesses.get(last.id) ?? []).map((row) => row.process_id)
+        : [];
+    const known =
+      namedProcesses(part.customProperties, available) ??
+      (lastIds.length
+        ? { processIds: lastIds, reason: "Same as its last release" }
+        : null);
+    return {
+      known,
+      material: material ?? undefined,
+      hasFlatPattern: part.hasFlatPattern,
+    };
+  });
+  const thicknesses = facts.some((part) => !part.known && needsThickness(part))
+    ? await partThicknesses(scope, parts)
+    : new Map<string, number>();
+
   return {
     processes: available.map(({ id, name }) => ({ id, name })),
     projectId: defaultProject(scope.documentId, parts),
-    parts: parts.map((part): PanelPart => {
+    parts: parts.map((part, index): PanelPart => {
       const partId = part.partId || part.id || "";
       const material = part.material?.displayName ?? null;
       const known = (part.partNumber && cards.get(part.partNumber)) || [];
@@ -136,23 +162,12 @@ export async function releasePanel(
           : undefined;
       const card = exact ?? known[0];
       const last = known[0];
-      // A changed material usually changes the process, so start over.
-      const lastIds =
-        last && (!last.onshape_material || last.onshape_material === material)
-          ? (cardProcesses.get(last.id) ?? []).map((row) => row.process_id)
-          : [];
       const guess =
-        namedProcesses(part.customProperties, available) ??
-        (lastIds.length
-          ? { processIds: lastIds, reason: "Same as its last release" }
-          : inferProcesses(
-              {
-                name: part.name,
-                material: material ?? undefined,
-                hasFlatPattern: part.hasFlatPattern,
-              },
-              available
-            ));
+        facts[index]!.known ??
+        inferProcesses(
+          { ...facts[index]!, thicknessInches: thicknesses.get(partId) },
+          available
+        );
       const href = partThumbnailHref(part);
       return {
         partId,

@@ -88,7 +88,6 @@ test("one parts read fills in every part, and flat bodies become sheet metal", a
       part("bent"),
       part("bent-flat", { isFlattenedBody: true, unflattenedPartId: "bent" }),
       part("printed", { material: { displayName: "PLA" } }),
-      part("block"),
       part("named", { customProperties: { "57f": "CNC Router" } }),
       part("bare", { material: undefined, partNumber: "" }),
     ])
@@ -104,7 +103,6 @@ test("one parts read fills in every part, and flat bodies become sheet metal", a
     {
       bent: ["process-laser-fiber", "process-press-brake"],
       printed: ["process-3d-printing"],
-      block: [],
       named: ["process-cnc-router"],
       bare: [],
     }
@@ -117,6 +115,64 @@ test("one parts read fills in every part, and flat bodies become sheet metal", a
   );
   await panel(studio("infer"));
   assert.equal(onshape.requests.length, 1);
+});
+
+/** What Onshape reports for a flat aluminum plate, `inches` thick. */
+const plate = (inches: number) => {
+  const [x, y, z] = [0.3, 0.2, inches * 0.0254].map((side) => side ** 2 / 12);
+  return {
+    hasMass: true,
+    mass: [2, 2, 2],
+    principalInertia: [2 * (y! + z!), 2 * (x! + z!), 2 * (x! + y!)],
+  };
+};
+
+test("metal solids share one thickness read, repeated only after an edit", async (t) => {
+  let edit = 1;
+  const onshape = memoryOnshape(t, (request) =>
+    request.url.includes("/massproperties")
+      ? Response.json({
+          bodies: { sheet: plate(0.125), Shaft: plate(0.25) },
+        })
+      : Response.json([
+          part("sheet", { microversionId: `sheet-${edit}` }),
+          part("Shaft"),
+          part("weightless"),
+        ])
+  );
+  const massReads = () =>
+    onshape.requests.filter((request) => request.url.includes("/mass"));
+  const { partStudioFreshness } =
+    await import("../src/lib/onshapeApi/partStudioFreshness");
+  const scope = studio("thick-doc");
+  const suggested = async () =>
+    (await panel(scope)).parts.map(({ suggestion }) => suggestion.processIds);
+  const expected = [["process-laser-fiber"], ["process-cnc-router"], []];
+  assert.deepEqual(await suggested(), expected);
+  assert.equal(
+    new URL(massReads()[0]!.url).searchParams.get("massAsGroup"),
+    "false"
+  );
+  // Read again with nothing changed: the thicknesses still stand.
+  partStudioFreshness.discard(scope as never);
+  assert.deepEqual(await suggested(), expected);
+  assert.equal(onshape.requests.length, 3);
+  assert.equal(massReads().length, 1);
+  edit = 2;
+  partStudioFreshness.discard(scope as never);
+  await suggested();
+  assert.equal(massReads().length, 2);
+});
+
+test("a failed thickness read leaves metal for the member to pick", async (t) => {
+  t.mock.method(console, "error", () => {});
+  memoryOnshape(t, (request) =>
+    request.url.includes("/massproperties")
+      ? Response.json({ message: "No" }, { status: 500 })
+      : Response.json([part("unread")])
+  );
+  const [shown] = (await panel(studio("unread-doc"))).parts;
+  assert.deepEqual(shown!.suggestion.processIds, []);
 });
 
 test("a workspace release cuts one version and makes every card from it", async (t) => {
@@ -138,7 +194,10 @@ test("a workspace release cuts one version and makes every card from it", async 
   assert.equal(body.results.length, 2);
   // The version and one parts read at it, however many parts.
   assert.equal(onshapeCallsToday() - before, 2);
-  assert.deepEqual(onshape.paths().slice(1), [
+  assert.deepEqual(onshape.paths(), [
+    // Opening the panel: the parts, and the metal ones' thickness.
+    "/api/v12/parts/d/cut-doc/w/workspace/e/studio",
+    "/api/v12/partstudios/d/cut-doc/w/workspace/e/studio/massproperties",
     "/api/v12/documents/d/cut-doc/versions",
     "/api/v12/parts/d/cut-doc/v/cut/e/studio",
   ]);

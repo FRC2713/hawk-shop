@@ -184,7 +184,12 @@ Some entries come from [FRCDesignApp's ONSHAPE.md](https://github.com/frcdesign/
 - **`includeFlatParts=true` also lists a sheet metal part's flattened body, with `isFlattenedBody: true` and the folded part's id in `unflattenedPartId`.** Hawk Shop asks for it on the parts read it already makes, so knowing a part is sheet metal costs nothing extra.
   - Label: documented (the parameter and fields exist); unverified (that every sheet metal part gets a flat body, and that `unflattenedPartId` equals `partId`)
   - Source: Onshape OpenAPI spec, `getPartsWMVE` and `BTPartMetadataInfo`, read 2026-12-22; the spec doesn't describe the parameter
-  - Relied on by: `foldFlatParts` in Part Studio freshness, which drops the flat bodies and marks the folded part `hasFlatPattern`. Version reads cached before this parameter was added never expire and carry no flat bodies, so sheet metal in those versions gets no suggestion from it.
+  - Relied on by: `foldFlatParts` in Part Studio freshness, which drops the flat bodies and marks the folded part `hasFlatPattern`. Version reads cached before this parameter was added never expire and carry no flat bodies, so sheet metal in those versions is treated as a solid, and a bent metal part there is suggested for the CNC router.
+
+- **`GET /partstudios/{...}/massproperties?massAsGroup=false` answers for every part in one call**, as `bodies` keyed by part id, in SI units, with `principalInertia` about the part's centroid. A part without density has no mass.
+  - Label: documented (the endpoint, its fields and that parts need density); unverified (that the keys equal `partId`, and that the moments are about the centroid)
+  - Source: Onshape OpenAPI spec, `BTMassPropertiesBulkInfo`, and the [Part Studios API guide](https://onshape-public.github.io/docs/api-adv/partstudios/), read 2026-12-22
+  - Relied on by: `partThicknesses`, which picks the fiber laser or CNC router for metal solids. If the keys differed, metal solids would get no suggestion.
 
 - **A part's custom properties arrive in the parts read as `customProperties`, a map of strings.** The spec doesn't say whether the keys are property names or ids, or whether a list property gives its label or its stored value.
   - Label: documented (the field); unverified (keys, and list values)
@@ -449,7 +454,8 @@ Hawk Shop's own codes are separate: a missing key pair returns 409 from Hawk Sho
 ## Release checks
 
 `GET /api/onshape/release` (`releasePanel`) returns everything the panel shows
-from one cached parts read plus Hawk Shop's own tables. It runs the release
+from one cached parts read plus Hawk Shop's own tables, and one cached mass
+properties read when a metal solid needs its thickness. It runs the release
 checks and fills in each part's processes, quantity and project. Processes come
 from the first of these that answers:
 
@@ -458,8 +464,15 @@ from the first of these that answers:
 2. the last release of the same part number, unless its material changed;
 3. `inferProcesses`: sheet metal is laser cut and bent, printable plastics are
    printed, polycarbonate, acetal and HDPE are routed, acrylic and wood go to
-   the CO2 laser, and a metal solid is guessed only from a telling name (plate,
-   gusset, tube, shaft, spacer). Any other metal solid is left for the member.
+   the CO2 laser. A metal solid under 3/16" thick goes to the fiber laser, and
+   any other to the CNC router. Part names are never used.
+
+Thickness (`partThicknesses`) is one call for the whole Part Studio, made only
+when a metal solid has neither a named process nor an earlier release. Versions
+keep the answer forever; a workspace reads it again only after a part changes.
+It comes from the moments of inertia, so it is exact for a flat plate, and close
+to the smallest overall dimension for anything else: a thin-walled tube counts
+as thick. If the read fails, or the material has no density, the member picks.
 
 The project comes from Onshape's built-in Project property when every part that
 sets it agrees and it names an open project, else from the document's last
@@ -482,7 +495,8 @@ read. Already released parts stay folded, so their thumbnails aren't fetched.
 The older `addCard` action still releases one part from a version and runs the
 same checks; the panel no longer uses it. Local manufacturing cards without any
 CAD coordinates still need only Suite identity. Partial CAD coordinates are
-rejected. No check requests additional metadata, geometry or mass properties.
+rejected. No check requests additional metadata, geometry or mass properties; only the
+process suggestion reads mass properties.
 
 Placeholder material names default to `Unknown`, `Default` and `Generic`,
 matched after trimming and ignoring case. Callers can replace or disable that

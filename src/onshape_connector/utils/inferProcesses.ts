@@ -1,18 +1,19 @@
 /**
- * Which processes a part most likely needs, from facts the parts read already
- * carries. Pure: no Onshape call, no database.
+ * Which processes a part most likely needs, from its material, whether it is
+ * sheet metal and, for metal solids, its thickness. Part names are never used:
+ * they are free text and say nothing reliable about how a part is made. Pure:
+ * no Onshape call, no database.
  *
- * A guess fills in the release panel, where one click releases the part, so a
- * wrong guess costs more than no guess. Metal solids are the case that stays
- * open: a plate, a tube and a block can share a material, and the parts read
- * has no geometry. Only a telling name settles one; otherwise the member picks.
+ * A guess fills in the release panel, where one click releases the part, so
+ * when the facts are missing nothing is guessed and the member picks.
  */
 
 export type PartFacts = {
-  name?: string;
   material?: string;
   /** Onshape unfolds this part, so it was modelled as sheet metal. */
   hasFlatPattern?: boolean;
+  /** Read only for parts that `needsThickness`. */
+  thicknessInches?: number;
 };
 
 export type AvailableProcess = {
@@ -32,9 +33,7 @@ const NAMES = {
   "process-laser-co2": "CO2 Laser",
   "process-laser-cutting": "Laser Cutting",
   "process-laser-fiber": "Fiber Laser",
-  "process-lathe": "Lathe",
   "process-press-brake": "Press Brake",
-  "process-sawing": "Sawing",
   "process-waterjet": "Waterjet",
 } as const;
 type Known = keyof typeof NAMES;
@@ -69,16 +68,24 @@ const FAMILIES: [Family, RegExp][] = [
   ["printed", /plastic|polymer|resin|polypropylene|\b(pvc|pet|peek|pei)\b/],
 ];
 
-/** "IntakePlate_2" and "intake-plate 2" both become "intake plate 2". */
-const words = (text = "") =>
-  text
-    .replace(/([a-z])([A-Z])/g, "$1 $2")
-    .replace(/[_-]+/g, " ")
-    .toLowerCase();
+/** "PC_ABS" and "PC-ABS" both become "pc abs". */
+const words = (text = "") => text.replace(/[_-]+/g, " ").toLowerCase();
+
+const familyOf = (material?: string) =>
+  FAMILIES.find(([, pattern]) => pattern.test(words(material)))?.[0];
+
+/** Only a metal solid's process depends on how thick it is. */
+export const needsThickness = (part: PartFacts) =>
+  !part.hasFlatPattern && familyOf(part.material) === "metal";
+
+/**
+ * Metal thinner than 3/16" is laser cut. The margin keeps a nominal 3/16" plate
+ * with a chamfer or countersink on the router; the next gauge down is 0.179".
+ */
+const LASER_BELOW_INCHES = 3 / 16 - 0.004;
 
 function guess(part: PartFacts): { steps: Step[]; reason: string } | null {
-  const material = words(part.material);
-  const family = FAMILIES.find(([, pattern]) => pattern.test(material))?.[0];
+  const family = familyOf(part.material);
 
   if (part.hasFlatPattern) {
     const plastic =
@@ -102,26 +109,18 @@ function guess(part: PartFacts): { steps: Step[]; reason: string } | null {
     case "acrylic":
     case "wood":
       return { steps: [LIGHT_CUTTING], reason: `Made of ${part.material}` };
-    case "metal": {
-      const name = words(part.name);
-      if (/\b(shaft|axle|spacer|standoff|bushing)s?\b/.test(name))
-        return { steps: [["process-lathe"]], reason: "Turned part, by name" };
-      if (/\b(tubes?|tubing)\b/.test(name))
-        return {
-          steps: [["process-sawing"], ["process-cnc-milling"]],
-          reason: "Tube, by name",
-        };
-      if (/\b(plate|gusset)s?\b/.test(name))
-        return {
-          steps: [
-            /alumin|6061|7075|5052|2024/.test(material)
-              ? ROUTING
-              : METAL_CUTTING,
-          ],
-          reason: "Plate, by name",
-        };
-      return null;
-    }
+    // The rule names one process each way, so no stand-in is offered.
+    case "metal":
+      if (part.thicknessInches === undefined) return null;
+      return part.thicknessInches < LASER_BELOW_INCHES
+        ? {
+            steps: [["process-laser-fiber"]],
+            reason: 'Metal under 3/16" thick',
+          }
+        : {
+            steps: [["process-cnc-router"]],
+            reason: 'Metal 3/16" or thicker',
+          };
     default:
       return null;
   }
