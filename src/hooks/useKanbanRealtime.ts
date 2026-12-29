@@ -28,8 +28,18 @@ export function useKanbanRealtime() {
           });
           return;
         }
+        if (table === "buy_list") {
+          queryClient.invalidateQueries({ queryKey: queryKeys.buyList.all() });
+          return;
+        }
         if (table === "kanban_config") refreshColumns();
-      } else refreshColumns();
+        // Buy list items show their project's name.
+        if (table === "projects")
+          queryClient.invalidateQueries({ queryKey: queryKeys.buyList.all() });
+      } else {
+        refreshColumns();
+        queryClient.invalidateQueries({ queryKey: queryKeys.buyList.all() });
+      }
 
       queryClient.invalidateQueries({ queryKey: queryKeys.kanban.cards() });
       queryClient.invalidateQueries({ queryKey: queryKeys.projects.all() });

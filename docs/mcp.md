@@ -11,7 +11,7 @@ The setup matches Hawk Eye's MCP connections. Add Shop's MCP URL in the client, 
 3. In the client, add `https://shop.<domain>/mcp`. The client discovers OAuth metadata, registers itself and opens `/oauth/authorize`. Hawk Suite signs the member in through Slack. Consent shows the unverified app name, return address, requested access and seven-day connection lifetime. Approve returns a one-use authorization code to the client. Deny returns `access_denied`.
 4. Open **Connected apps** in Shop's account menu, or `/oauth/connections`, to see the server address and active clients, their permissions, last use and expiration. Disconnect revokes access and refresh tokens immediately.
 
-Any signed-in member of the configured Suite workspace can grant `shop:read`, `shop:manage` and `shop:release`. The consent page explicitly explains that management access can edit parts, create projects, assign machines, flag or clear machine maintenance, reorder queues, claim work and approve parts under that member's name, and that release access can release parts under that name and create Onshape versions. Connections approved before `shop:release` existed don't gain it; disconnect and reconnect the client to grant it. A read-only client should request only `shop:read`.
+Any signed-in member of the configured Suite workspace can grant `shop:read`, `shop:manage` and `shop:release`. The consent page explicitly explains that management access can edit parts and the buy list, create projects, assign machines, flag or clear machine maintenance, reorder queues, claim work and approve parts under that member's name, and that release access can release parts under that name and create Onshape versions. Connections approved before `shop:release` existed don't gain it; disconnect and reconnect the client to grant it. A read-only client should request only `shop:read`.
 
 ## OAuth contract
 
@@ -47,6 +47,7 @@ The CLI uses only production dependencies and is included in the image. Existing
 - `list_members`: known member ids and display names, without email addresses.
 - `list_machines`: supported processes, availability and queue counts.
 - `get_machine_queue`: Backlog work in current priority order.
+- `list_buy_list`: parts to buy, by project and status.
 - `get_station`: the process, supporting machines, today's roster and the process queue.
 
 `shop:manage` exposes:
@@ -55,6 +56,8 @@ The CLI uses only production dependencies and is included in the image. Existing
 - `prioritize_machine_queue`: put selected queued parts first, in the supplied order. Queue positions are shared across compatible machines for waiting parts. Omitted assigned parts return to default order, while omitted waiting parts retain their positions. An empty list resets the machine's assigned parts.
 - `edit_part`: change the due date, quantity, submitter notes, project or required processes, all or nothing. Notes and processes are replaced whole. New processes must include one the part's machine can do while the part is in Backlog or In Progress. Edits create no status history, as in the UI.
 - `create_project`: create a project, or return the one already using that name. An archived project with that name is reopened, as in the release picker.
+- `add_to_buy_list`: list parts to buy for a project. `quantity` is the total still needed, so listing a needed part again sets its quantity instead of adding a second row, and a retry is safe. A part is the same when its part number matches, or its name when it has none.
+- `update_buy_list_item`: mark an item ordered or received, or change its quantity, details or project. Removing one is done on the page.
 - `flag_machine_maintenance` and `clear_machine_maintenance`: take a machine out of service with a note, or return it to service. Both return the unfinished parts assigned to it. Parts stay on the machine until someone moves them.
 - `claim_part` and `unclaim_part`: start work or return it to Backlog. Claim may name another known member.
 - `mark_part_done`, `approve_part` and `send_part_back`: use the existing In Progress, Review and Done workflow. Sending back requires a reason.
@@ -67,6 +70,10 @@ The CLI uses only production dependencies and is included in the image. Existing
 - `release_parts`: the connector's **Release** action. It puts the chosen parts in Backlog under the member's name, with a required quantity, processes and project. A part number already on the board needs `release_again: true`.
 
 Here “release” means asking the shop to make a part. It does not use Onshape release management. These tools take browser links to tabs in a workspace or version, and release a Part Studio's default configuration. Releasing from a workspace creates one Onshape version per document and call; releasing from a version creates none. Checks run before the version is created. Each part succeeds or fails separately. See [ONSHAPE.md](ONSHAPE.md#release-checks) for the rules and call costs.
+
+### What to buy for a mechanism
+
+Shop keeps the buy list and never calls Hawk CAD or a vendor. An app connected to both does the matching: `get_assembly` gives the assembly's standard and vendor items with quantities, Hawk CAD's `search_models` finds each part number, and `add_to_buy_list` saves the item with Hawk CAD's `page_url` in `hawk_cad_url`. `get_assembly` needs `shop:release`, because it can spend an Onshape call; the buy list doesn't. Members see and edit the same list at `/buy-list`.
 
 MCP uses “station” for a process. The shared shop display uses a machine and has its own check-ins. A Backlog part with a process and no machine waits in that process queue. To route it to a particular machine, use `assign_machine`.
 

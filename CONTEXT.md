@@ -50,6 +50,10 @@ An active workspace admin or workspace owner in the Red Hawk Robotics Slack work
 A named piece of work that released parts serve, such as a mechanism, fixture, field element or shop tool. Every card belongs to exactly one project, and it is unrelated to Onshape documents and folders.
 _Avoid_: Subsystem, mechanism, document, folder (when referring to a project)
 
+**Buy list**:
+Parts the team buys instead of making, each for one project. An item is needed, then ordered, then received. It is unrelated to the board: a bought part never gets a card.
+_Avoid_: Shopping list, order, BOM
+
 **Miscellaneous**:
 The built-in project for one-off parts that serve no named piece of work. It always exists and cannot be renamed or removed.
 _Avoid_: No project, unassigned, Other

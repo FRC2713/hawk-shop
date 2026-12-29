@@ -525,6 +525,72 @@ test("a project is created once per name and reopened if archived", async () => 
   assert.equal(moved.project.name, "Shooter v2");
 });
 
+test("a buy list is filled for a project, and a retry changes nothing", async () => {
+  const project = value(await call("create_project", { name: "Climber" }))
+    .project.id;
+  const items = [
+    {
+      name: "Hex bearing",
+      part_number: "WCP-0776",
+      vendor: "WCP",
+      quantity: 6,
+      hawk_cad_url: "https://cad.example.org/models/7",
+    },
+    { name: "Loctite", quantity: 1 },
+  ];
+  const added = value(
+    await call("add_to_buy_list", { project_id: project, items })
+  );
+  assert.deepEqual(
+    added.map((row: any) => [row.item.quantity, row.previous_quantity]),
+    [
+      [6, null],
+      [1, null],
+    ]
+  );
+  assert.equal(added[0].item.added_by, actor.name);
+  await call("add_to_buy_list", { project_id: project, items });
+  const more = value(
+    await call("add_to_buy_list", {
+      project_id: project,
+      items: [{ name: "Bearing", part_number: "wcp-0776", quantity: 8 }],
+    })
+  );
+  assert.equal(more[0].previous_quantity, 6);
+  // Fields left out keep what was there.
+  assert.equal(more[0].item.hawk_cad_url, "https://cad.example.org/models/7");
+
+  const ordered = value(
+    await call("update_buy_list_item", {
+      item_id: more[0].item.id,
+      status: "ordered",
+    })
+  );
+  assert.equal(ordered.status, "ordered");
+  const needed = value(
+    await call(
+      "list_buy_list",
+      { project_id: project, status: "needed" },
+      reader
+    )
+  );
+  assert.deepEqual(
+    needed.items.map((row: any) => row.name),
+    ["Loctite"]
+  );
+
+  const unknown = value(
+    await call("add_to_buy_list", { project_id: "nope", items })
+  );
+  assert.match(unknown[0].error, /no longer exists/);
+  const denied = await call(
+    "add_to_buy_list",
+    { project_id: project, items },
+    reader
+  );
+  assert.ok(denied.isError);
+});
+
 test("releasing parts needs its own scope", async (t) => {
   const onshape = memoryOnshape(t);
   const names = async (bearer: string) =>

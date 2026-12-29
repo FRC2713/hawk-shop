@@ -127,6 +127,8 @@ Anything that adds a new Onshape call belongs behind the gateway. The uncached c
 
 Below the desktop breakpoint (Tailwind `lg`, `DESKTOP_MEDIA_QUERY` in `src/lib/phone.ts`) pages show bottom tabs (`/next`, `/backlog`, `/shop`, `/my-parts`; `src/components/phone/PhoneTabBar.astro`) instead of the top navigation, and parts open on `/parts/[id]`. AppLayout's `phone` prop picks the mode: `tabs` (default), `page` (full-screen, the part page) `plain` (desktop header) or `panel` (no header: the connector). On phones `/kanban` redirects before rendering: Slack's `/kanban?cardId=…` links to the part page, anything else to Next up. Shared phone pieces (`PartRow`, `StatusBar`, `PartActionBar`, `PartPage`) live in `src/components/phone/`.
 
+`/buy-list` (`src/server/buyListApi/buyList.ts`) lists parts to buy per project. Its links are member-supplied, so the server accepts only http and https addresses. Shop never fetches them.
+
 Dynamic endpoint segments use `[id]` and files use `[...path]`. Query parameters on the connector identify its Part Studio; an incomplete scope shows instructions. The embedded entry offers a top-level continuation because Suite cookies use SameSite=Lax. Keep the full connector query in that continuation.
 
 Kanban columns remain a JSON blob in `kanban_config` row `id = 'default'`, with `DEFAULT_KANBAN_COLUMNS` as fallback. Card `column_id` values refer to those ids.

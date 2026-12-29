@@ -41,6 +41,14 @@ import {
   PROJECT_NAME_MAX_LENGTH,
   ProjectError,
 } from "~/server/projectsApi/projects";
+import {
+  addBuyListItem,
+  buyListFields,
+  BuyListError,
+  listBuyList,
+  updateBuyListItem,
+} from "~/server/buyListApi/buyList";
+import { BUY_LIST_STATUSES } from "~/lib/buyList";
 import { listStationRoster, shopDay } from "~/server/stationRoster";
 import { WORKFLOW_COLUMN_IDS } from "~/server/kanbanApi/columnTypes";
 import {
@@ -111,7 +119,7 @@ const partStudioFromUrl = (url: string) => tabFromUrl(url, "a Part Studio");
 function toolErrorResponse(error: unknown): Response {
   const known = knownErrorResponse(error);
   if (known) return known;
-  if (error instanceof ProjectError)
+  if (error instanceof ProjectError || error instanceof BuyListError)
     return Response.json({ error: error.message }, { status: error.status });
   const errorId = logServerError("MCP", error);
   return (
@@ -444,6 +452,65 @@ function createServer(principal: Principal) {
     "shop:manage",
     false,
     ({ name }) => createProject(name, principal.actor)
+  );
+  tool(
+    "list_buy_list",
+    "List parts the team buys instead of making, for one project or all: what is needed, ordered or received, with quantity, vendor, part number and links. Use it to answer what still has to be bought. It covers only what members put on the list, so say that it may be incomplete.",
+    {
+      ...page,
+      project_id: id.optional(),
+      status: z.enum(BUY_LIST_STATUSES).optional(),
+    },
+    "shop:read",
+    true,
+    ({ project_id, status, offset, limit }) =>
+      paginate(listBuyList({ projectId: project_id, status }), offset, limit)
+  );
+  const { project_id: buyProject, ...buyItem } = buyListFields;
+  tool(
+    "add_to_buy_list",
+    "Put parts to buy on a project's buy list. quantity is the total still needed, not an amount to add: a part already needed for the project (same part number, or same name when it has none) has its quantity set to it, and previous_quantity says what it was. So a retry is safe. Read list_buy_list first; items already ordered or received stay as they are, so list only the shortfall. Get names, part numbers and links from the member, an assembly (get_assembly) or the team's Hawk CAD library, whose page_url goes in hawk_cad_url. Never guess a part number. Confirm the list with the member. This orders nothing. Each item succeeds or fails separately.",
+    {
+      project_id: buyProject,
+      items: z.array(z.object(buyItem).strict()).min(1).max(100),
+    },
+    "shop:manage",
+    false,
+    ({ project_id, items }) =>
+      items.map((item) => {
+        try {
+          const { item: saved, previousQuantity } = addBuyListItem(
+            { ...item, project_id },
+            principal.actor,
+            { replace: true }
+          );
+          return {
+            item: saved,
+            previous_quantity: previousQuantity,
+            error: null,
+          };
+        } catch (error) {
+          if (!(error instanceof BuyListError)) throw error;
+          return {
+            item: null,
+            name: item.name,
+            previous_quantity: null,
+            error: error.message,
+          };
+        }
+      })
+  );
+  tool(
+    "update_buy_list_item",
+    "Change one buy list item: its status (needed, ordered or received), quantity, details or project. Only the fields you pass change; null clears an optional one. Mark something ordered or received only when the member says it was. Removing an item is done on Shop's Buy list page.",
+    {
+      item_id: id,
+      status: z.enum(BUY_LIST_STATUSES).optional(),
+      ...z.object(buyListFields).partial().shape,
+    },
+    "shop:manage",
+    false,
+    ({ item_id, ...changes }) => updateBuyListItem(item_id, changes)
   );
   const setMaintenance = async (machineId: string, note: string | null) => {
     requireMachine(db, machineId);

@@ -17,6 +17,7 @@ export type KanbanEvent = {
     | "kanban_cards"
     | "kanban_config"
     | "projects"
+    | "buy_list"
     | "station_roster"
     | "station_checkins";
   action: "insert" | "update" | "delete";
