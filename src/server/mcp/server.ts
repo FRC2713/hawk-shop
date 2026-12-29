@@ -25,11 +25,12 @@ import {
   approve,
   sendBack,
 } from "~/server/kanbanApi/workflow";
+import { buildBriefing } from "~/server/kanbanApi/briefing";
 import { editPart } from "~/server/kanbanApi/editPart";
 import { getEquipment } from "~/server/equipmentApi/equipment";
 import { getProcesses, getProcessById } from "~/server/processesApi/processes";
 import { listProjects } from "~/server/projectsApi/projects";
-import { listStationRoster } from "~/server/stationRoster";
+import { listStationRoster, shopDay } from "~/server/stationRoster";
 import { WORKFLOW_COLUMN_IDS } from "~/server/kanbanApi/columnTypes";
 import {
   CardNotFoundError,
@@ -197,6 +198,30 @@ function createServer(principal: Principal) {
         );
       return paginate(rows, args.offset, args.limit);
     }
+  );
+  tool(
+    "get_shop_briefing",
+    "Summarize what needs attention: overdue and due-soon parts, parts blocked by a machine, sent back with the reason, waiting for review, in progress, and ready to start in queue order. Start here to plan a session or find what is holding up a project. A part can appear in several lists. Lists are capped at limit; total is the full count.",
+    {
+      project_id: id.optional(),
+      due_within_days: z.number().int().min(0).max(60).default(7),
+      limit: z.number().int().min(1).max(50).default(15),
+    },
+    "shop:read",
+    true,
+    async ({ project_id, due_within_days, limit }) =>
+      buildBriefing(
+        (await cards()).filter(
+          (card) => !project_id || card.project_id === project_id
+        ),
+        await equipment(),
+        {
+          today: shopDay(),
+          now: Date.now(),
+          dueWithinDays: due_within_days,
+          limit,
+        }
+      )
   );
   tool(
     "get_released_part",
