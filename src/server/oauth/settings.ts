@@ -19,7 +19,10 @@ const minute = 60_000;
 export const PENDING_TTL = 10 * minute;
 export const CODE_TTL = minute;
 export const ACCESS_TTL = 60 * minute;
-export const GRANT_TTL = 7 * 24 * 60 * minute;
+/** Counted from approval; refreshing never extends it. Slack membership is
+ * checked only at approval, so when someone leaves the team, run oauth:revoke
+ * for them instead of waiting for this. */
+export const GRANT_TTL = 90 * 24 * 60 * minute;
 export const UNUSED_CLIENT_TTL = 24 * 60 * minute;
 export const oauthEnabled = () => process.env.MCP_OAUTH_ENABLED === "true";
 export function requireOAuth() {

@@ -8,7 +8,7 @@ The setup matches Hawk Eye's MCP connections. Add Shop's MCP URL in the client, 
 
 1. Configure `MCP_OAUTH_ENABLED=true`, `HAWK_SUITE_TRUST_PROXY=true`, the approved `HAWK_SUITE_TEAM_ID`, `HAWK_SUITE_ISSUER`, and Shop's public HTTPS origin in `APP_URL`. The feature defaults off. Enabling it without a valid Suite gateway configuration fails closed.
 2. Hawk Suite owns the gateway routes and sets `MCP_OAUTH_ENABLED` for Shop. Its Hawk Shop MCP guide has the steps. The app port must stay isolated.
-3. In the client, add `https://shop.<domain>/mcp`. The client discovers OAuth metadata, registers itself and opens `/oauth/authorize`. Hawk Suite signs the member in through Slack. Consent shows the unverified app name, return address, requested access and seven-day connection lifetime. Approve returns a one-use authorization code to the client. Deny returns `access_denied`.
+3. In the client, add `https://shop.<domain>/mcp`. The client discovers OAuth metadata, registers itself and opens `/oauth/authorize`. Hawk Suite signs the member in through Slack. Consent shows the unverified app name, return address, requested access and 90-day connection lifetime. Approve returns a one-use authorization code to the client. Deny returns `access_denied`.
 4. Open **Connected apps** in Shop's account menu, or `/oauth/connections`, to see the server address and active clients, their permissions, last use and expiration. Disconnect revokes access and refresh tokens immediately.
 
 Any signed-in member of the configured Suite workspace can grant `shop:read`, `shop:manage` and `shop:release`. The consent page explicitly explains that management access can edit parts and the buy list, create projects, assign machines, flag or clear machine maintenance, reorder queues, claim work and approve parts under that member's name, and that release access can release parts under that name and create Onshape versions. Connections approved before `shop:release` existed don't gain it; disconnect and reconnect the client to grant it. A read-only client should request only `shop:read`.
@@ -19,13 +19,13 @@ Like Eye, Shop is its own authorization server. Discovery is available at `/.wel
 
 Public clients register at `POST /oauth/register` using RFC 7591. Redirects must use HTTPS or loopback HTTP. They match exactly, except loopback redirects may change port. Custom schemes, credentials and fragments are refused. Client names are not verified. Authorization uses `response_type=code` with mandatory S256 PKCE, and accepts only Shop's own `/mcp` resource. Authorization state is preserved and the response includes the issuer.
 
-`POST /oauth/token` accepts form-encoded authorization-code and refresh-token grants without client authentication, as advertised. Access tokens last one hour. Refresh tokens rotate on every use. Replaying a code or used refresh token revokes the connection. Refresh cannot add permissions. Every connection expires seven days after approval, matching Eye's lifetime. `POST /oauth/revoke` supports client revocation. Unknown tokens are acknowledged without revealing their existence.
+`POST /oauth/token` accepts form-encoded authorization-code and refresh-token grants without client authentication, as advertised. Access tokens last one hour. Refresh tokens rotate on every use. Replaying a code or used refresh token revokes the connection. Refresh cannot add permissions. Every connection expires 90 days after approval, however often it is used. `POST /oauth/revoke` supports client revocation. Unknown tokens are acknowledged without revealing their existence.
 
 Only the exact MCP path, OAuth discovery GET/HEAD routes, and registration/token/revocation POST routes bypass Suite authentication. `/oauth/authorize` and `/oauth/connections` require an ordinary top-level Suite session and same-origin form POSTs. The gateway routes those browser pages before the embedded-session matcher, so an Onshape partition cookie cannot approve a connection. Gateway public routes clear caller-supplied Suite identity and preserve the bearer header; ordinary Shop routes continue stripping it. Cross-site browser requests are refused, native OAuth clients may omit Origin, and CORS remains off.
 
 The SQLite migration creates clients, pending consent requests, grants, codes, tokens, rate limits and an audit trail. Pending ids, codes and tokens are stored only as SHA-256 hashes. Shop retains ISO-8601 timestamps. Approvals, token issues, refreshes, revocations and OAuth tool calls are audited. Public registration and token endpoints are rate limited, and registration sweeps expired state. OAuth tokens authorize only MCP, never ordinary Shop pages or APIs. Suite sessions and local development sign-in cannot authorize MCP calls. This implementation requires OAuth; it accepts no operator-issued JWTs.
 
-To revoke a member's connections after removing workspace access, run in the container:
+When someone leaves the team, end their connections. Run in the container:
 
 ```bash
 npm run oauth:revoke -- --subject 'slack:TEAM:USER'
@@ -33,7 +33,7 @@ npm run oauth:revoke -- --subject 'slack:TEAM:USER'
 npm run oauth:revoke -- --all
 ```
 
-The CLI uses only production dependencies and is included in the image. Existing access is checked against grant expiry and revocation on every MCP call. Tokens also require a matching configured workspace and a local member record. Slack membership is not queried on each call; as in Eye, seven days is the maximum access window unless an operator revokes sooner. Changing the public origin or workspace requires revoking existing connections and reconnecting clients.
+The CLI uses only production dependencies and is included in the image. Existing access is checked against grant expiry and revocation on every MCP call. Tokens also require a matching configured workspace and a local member record. Slack membership is not queried on each call; someone who leaves the team keeps access for up to 90 days unless an operator revokes it, so do that when they leave. Changing the public origin or workspace requires revoking existing connections and reconnecting clients.
 
 ## Tools and workflow
 
