@@ -1,4 +1,5 @@
 import "virtual:hawk-shop/server-only";
+import { randomUUID } from "node:crypto";
 import { logServerError } from "~/server/errors";
 
 import {
@@ -272,7 +273,7 @@ export async function createCard(
   }
 
   const now = new Date().toISOString();
-  const cardId = cardData.id || `card-${Date.now()}`;
+  const cardId = cardData.id || `card-${randomUUID()}`;
 
   let card: KanbanCardRow;
   try {

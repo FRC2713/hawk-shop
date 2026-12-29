@@ -122,6 +122,13 @@ test("column renames and reordering preserve historical names and indexes", asyn
   }
 });
 
+test("cards created in the same millisecond get different ids", async (t) => {
+  t.mock.method(Date, "now", () => 1_800_000_000_000);
+  const first = await cards.createCard({ title: "Spacer" }, actor);
+  const second = await cards.createCard({ title: "Spacer" }, actor);
+  assert.notEqual(first.id, second.id);
+});
+
 test("failed creation leaves no release history and card details require membership", async () => {
   await assert.rejects(
     cards.createCard({ id: "release", title: "Duplicate" }, actor)
