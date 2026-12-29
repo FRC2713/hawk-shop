@@ -25,6 +25,7 @@ import {
   approve,
   sendBack,
 } from "~/server/kanbanApi/workflow";
+import { editPart } from "~/server/kanbanApi/editPart";
 import { getEquipment } from "~/server/equipmentApi/equipment";
 import { getProcesses, getProcessById } from "~/server/processesApi/processes";
 import { listProjects } from "~/server/projectsApi/projects";
@@ -352,6 +353,32 @@ function createServer(principal: Principal) {
     "shop:manage",
     false,
     ({ card_id, reason }) => sendBack(card_id, principal.actor, { reason })
+  );
+  tool(
+    "edit_part",
+    "Change a released part's due date, quantity, submitter notes, project or required processes. Only the fields you pass change, and all of them change or none do. notes and process_ids replace what is there, so read the part first and include anything to keep. Pass null to clear the due date or notes. Does not change status, machine or assignee, or anything in Onshape.",
+    {
+      card_id: id,
+      due_date: z.iso.date().nullable().optional(),
+      quantity: z.number().int().positive().optional(),
+      notes: z.string().max(10000).nullable().optional(),
+      project_id: id.optional(),
+      process_ids: z.array(id).min(1).max(20).optional(),
+    },
+    "shop:manage",
+    false,
+    ({ card_id, due_date, quantity, notes, project_id, process_ids }) =>
+      editPart(
+        card_id,
+        {
+          dueDate: due_date,
+          quantity,
+          notes,
+          projectId: project_id,
+          processIds: process_ids,
+        },
+        principal.actor
+      )
   );
   const onshapeUrl = z.string().trim().url().max(2048);
   tool(
