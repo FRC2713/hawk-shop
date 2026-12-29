@@ -2,11 +2,17 @@ import "virtual:hawk-shop/server-only";
 import { suiteSettings } from "~/server/suite-identity";
 import { ApiError } from "./http";
 
-export const oauthScopes = ["shop:read", "shop:manage"] as const;
+export const oauthScopes = [
+  "shop:read",
+  "shop:manage",
+  "shop:release",
+] as const;
 export type OAuthScope = (typeof oauthScopes)[number];
 export const scopeLabels: Record<OAuthScope, string> = {
   "shop:read": "Read released work, machines, queues and stations",
   "shop:manage": "Assign machines, prioritize queues and change work status",
+  "shop:release":
+    "Read Onshape Part Studios and release parts for manufacturing",
 };
 const minute = 60_000;
 export const PENDING_TTL = 10 * minute;

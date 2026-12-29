@@ -14,7 +14,7 @@ The matching gateway and Compose changes are in [deploy/hawk-suite-auth.patch](d
 
 ## MCP clients
 
-The optional `/mcp` endpoint lets authenticated clients inspect released work, assign Backlog parts to machines, prioritize queues and use the shop workflow. Clients connect through OAuth and Hawk Suite consent, with the same setup as Hawk Eye. Members manage access through Connected apps. MCP tools make no Onshape calls. See [docs/mcp.md](docs/mcp.md) for setup and gateway routing.
+The optional `/mcp` endpoint lets authenticated clients release parts from Onshape Part Studios for manufacturing, inspect released work, assign Backlog parts to machines, prioritize queues and use the shop workflow. Clients connect through OAuth and Hawk Suite consent, with the same setup as Hawk Eye. Members manage access through Connected apps. Only the release tools call Onshape. See [docs/mcp.md](docs/mcp.md) for setup and gateway routing.
 
 ## Setup
 

@@ -485,7 +485,11 @@ are released, admitted together by one budget check. Parts are checked before
 the version is cut, so a refused release leaves nothing in Onshape. A part whose
 number or material differs in the new version is refused, because the member
 approved something else. If the read after the cut fails, the version stays and
-no card is made. A part number that already has a card needs `again: true`.
+no card is made. A part number that already has a card needs `again: true`. An
+unknown project or process is refused before the version is cut.
+
+The MCP tools `get_part_studio` and `release_parts` call the same two functions,
+so they cost and check the same (see [mcp.md](mcp.md#tools-and-workflow)).
 
 The page sends the panel's data with the HTML when the Part Studio is cached.
 Otherwise it starts the read while the page loads, and the panel's own request

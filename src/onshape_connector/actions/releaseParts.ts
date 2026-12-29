@@ -1,5 +1,6 @@
 import "virtual:hawk-shop/server-only";
 import { randomUUID } from "node:crypto";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { partThumbnailHref, thumbnailProxyUrl } from "~/lib/api/onshape";
 import { onshapeOperation, onshapeWrite } from "~/lib/onshapeApi/gateway";
@@ -15,12 +16,16 @@ import {
   versionNameSnapshot,
 } from "~/server/kanbanApi/cardSnapshot";
 import { createCard, UnknownProjectError } from "~/server/kanbanApi/cards";
+import { db } from "~/server/db/client";
+import { processes, projects } from "~/server/db/schema";
 import { logServerError } from "~/server/errors";
 import { cardsByPartNumber } from "../releasePanel.server";
 import { findPart } from "../utils/findPart";
 import { checkPartForRelease } from "../utils/partEligibility";
 import { fetchPartsFromOnshape } from "../utils/partsQuery.server";
 import { getCardVersionId } from "../utils/versionUtils";
+
+const UNKNOWN_PROJECT = "That project no longer exists. Pick another.";
 
 const id = z.string().min(1);
 export const releaseRequestSchema = z.object({
@@ -109,12 +114,34 @@ export async function releaseParts(
     return [];
   };
 
+  const project = db
+    .select({ id: projects.id })
+    .from(projects)
+    .where(eq(projects.id, request.projectId))
+    .get();
+  if (!project) {
+    for (const { partId } of request.parts) fail(partId, UNKNOWN_PROJECT);
+    return { createdVersion: null, results };
+  }
+  const processIds = new Set(
+    db
+      .select({ id: processes.id })
+      .from(processes)
+      .all()
+      .map((process) => process.id)
+  );
+
   const shown = await fetchPartsFromOnshape(scope);
   const cards = cardsByPartNumber(shown);
   const accepted = request.parts.flatMap((wanted) => {
     const part = findPart(shown, wanted.partId);
     if (!part)
       return fail(wanted.partId, "This part is no longer in the Part Studio.");
+    if (wanted.processIds.some((process) => !processIds.has(process)))
+      return fail(
+        wanted.partId,
+        "One of the chosen processes no longer exists. Pick again."
+      );
     const known = cards.get(part.partNumber ?? "") ?? [];
     const matchingCard =
       instanceType === "v"
@@ -214,7 +241,7 @@ export async function releaseParts(
       results.push({ partId: wanted.partId, cardId: card.id });
     } catch (error) {
       if (error instanceof UnknownProjectError)
-        fail(wanted.partId, "That project no longer exists. Pick another.");
+        fail(wanted.partId, UNKNOWN_PROJECT);
       else {
         const errorId = logServerError("RELEASE", error);
         fail(wanted.partId, `Could not add this part. (Error ${errorId})`);
