@@ -499,6 +499,32 @@ test("shop metrics cover the requested dates", async () => {
   assert.ok((await metrics("last week", "today")).isError);
 });
 
+test("a project is created once per name and reopened if archived", async () => {
+  const { updateProject } = await import("../src/server/projectsApi/projects");
+  const create = (name: string, bearer = writer) =>
+    call("create_project", { name }, bearer);
+  assert.ok((await create("Shooter", reader)).isError);
+  assert.ok((await create("  ")).isError);
+  assert.ok((await create("x".repeat(61))).isError);
+  const first = value(await create(" Shooter  v2 "));
+  assert.equal(first.created, true);
+  assert.equal(first.project.name, "Shooter v2");
+  assert.equal(first.project.created_by, actor.onshape_user_id);
+  updateProject(first.project.id, { archived: true });
+  const again = value(await create("shooter V2"));
+  assert.equal(again.created, false);
+  assert.equal(again.project.id, first.project.id);
+  assert.equal(again.project.archived_at, null);
+  await createCard({ id: "to-project", title: "Hood" }, actor);
+  const moved = value(
+    await call("edit_part", {
+      card_id: "to-project",
+      project_id: first.project.id,
+    })
+  );
+  assert.equal(moved.project.name, "Shooter v2");
+});
+
 test("releasing parts needs its own scope", async (t) => {
   const onshape = memoryOnshape(t);
   const names = async (bearer: string) =>

@@ -35,7 +35,12 @@ import {
 import { getMetrics } from "~/server/kanbanApi/metrics";
 import { requireMachine } from "~/server/kanbanApi/machines";
 import { getProcesses, getProcessById } from "~/server/processesApi/processes";
-import { listProjects } from "~/server/projectsApi/projects";
+import {
+  createProject,
+  listProjects,
+  PROJECT_NAME_MAX_LENGTH,
+  ProjectError,
+} from "~/server/projectsApi/projects";
 import { listStationRoster, shopDay } from "~/server/stationRoster";
 import { WORKFLOW_COLUMN_IDS } from "~/server/kanbanApi/columnTypes";
 import {
@@ -101,6 +106,8 @@ function partStudioFromUrl(url: string) {
 function toolErrorResponse(error: unknown): Response {
   const known = knownErrorResponse(error);
   if (known) return known;
+  if (error instanceof ProjectError)
+    return Response.json({ error: error.message }, { status: error.status });
   const errorId = logServerError("MCP", error);
   return (
     onshapeErrorResponse(error, { errorId }) ??
@@ -424,6 +431,14 @@ function createServer(principal: Principal) {
         },
         principal.actor
       )
+  );
+  tool(
+    "create_project",
+    "Create a project to group released parts, such as a mechanism or fixture. If the name is already used in any letter case, returns that project with created false, reopening it if it was archived. Check list_shop_configuration for a similar project first.",
+    { name: z.string().trim().min(1).max(PROJECT_NAME_MAX_LENGTH) },
+    "shop:manage",
+    false,
+    ({ name }) => createProject(name, principal.actor)
   );
   const setMaintenance = async (machineId: string, note: string | null) => {
     requireMachine(db, machineId);
