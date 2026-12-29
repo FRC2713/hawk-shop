@@ -40,6 +40,7 @@ The CLI uses only production dependencies and is included in the image. Existing
 `shop:read` exposes:
 
 - `list_released_work`: filter by title or submitter notes, status, project, machine, process or assignee. Completed parts are excluded by default. Pass `include_done: true` to include them.
+- `get_shop_briefing`: what needs attention, for the whole shop or one project: overdue, due soon, blocked, sent back, waiting for review, in progress and ready to start. “Today” is the shop day (`SHOP_TIMEZONE`, `SHOP_DAY_CUTOFF_HOUR`). A part is blocked when its machine is in maintenance or can't do its processes, or when every machine that could make it is in maintenance. A part no machine supports is not blocked, because members can claim it without a machine.
 - `get_released_part`: saved part details and permanent status history. Unknown material or version snapshots remain unknown.
 - `list_shop_configuration`: status ids, projects including archived ones, and processes that define stations.
 - `list_members`: known member ids and display names, without email addresses.

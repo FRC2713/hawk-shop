@@ -426,6 +426,21 @@ test("a part's details can be edited, all or nothing", async () => {
   );
 });
 
+test("the shop briefing covers the shop or one project", async () => {
+  await createCard(
+    { id: "brief", title: "Late part", dueDate: "2020-01-01" },
+    actor
+  );
+  const shop = value(await call("get_shop_briefing", { limit: 50 }, reader));
+  assert.ok(shop.overdue.items.some((c: any) => c.id === "brief"));
+  assert.ok(shop.ready_to_start.items.some((c: any) => c.id === "brief"));
+  const project = value(
+    await call("get_shop_briefing", { project_id: "none" }, reader)
+  );
+  assert.equal(project.overdue.total, 0);
+  assert.equal(project.ready_to_start.total, 0);
+});
+
 test("releasing parts needs its own scope", async (t) => {
   const onshape = memoryOnshape(t);
   const names = async (bearer: string) =>
