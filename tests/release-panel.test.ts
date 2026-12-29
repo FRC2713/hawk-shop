@@ -250,6 +250,23 @@ test("blocked parts cut no version and don't stop the others", async (t) => {
   assert.equal(mixed.body.results.length, 2);
 });
 
+test("an unknown project or process cuts no version and makes no card", async (t) => {
+  const onshape = memoryOnshape(t, () => Response.json([part("choice")]));
+  const scope = studio("choice-doc");
+  const project = await release(scope, [wanted("choice")], {
+    projectId: "made-up",
+  });
+  assert.match(project.body.results[0].error, /project no longer exists/);
+  assert.equal(onshape.requests.length, 0);
+  const process = await release(scope, [
+    wanted("choice", { processIds: ["process-cnc-milling", "made-up"] }),
+  ]);
+  assert.match(process.body.results[0].error, /processes no longer exists/);
+  assert.equal(process.body.createdVersion, null);
+  assert.ok(onshape.requests.every((request) => request.method === "GET"));
+  assert.equal(cardsFor("choice-doc").length, 0);
+});
+
 test("a part edited since the panel loaded is not released on old choices", async (t) => {
   memoryOnshape(t, (request) => {
     if (request.method === "POST") return Response.json({ id: "drift" });

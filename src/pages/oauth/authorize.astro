@@ -106,6 +106,8 @@ const title =
             The app and its AI provider will see the shop data it reads.
             {view.scope.includes("shop:manage") &&
               " It can assign machines, reorder queues, claim work and approve parts under your name."}
+            {view.scope.includes("shop:release") &&
+              " It can release parts to the board under your name, which can create versions in Onshape."}
             Approve only if you started this from an app you trust and recognize
             the return address.
           </p>

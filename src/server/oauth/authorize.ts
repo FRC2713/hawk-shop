@@ -2,6 +2,7 @@ import "virtual:hawk-shop/server-only";
 import {
   issuer,
   mcpResource,
+  oauthScopes,
   parseScope,
   type OAuthScope,
 } from "./settings.js";
@@ -86,7 +87,7 @@ export function startAuthorization(
   if (!scope)
     return fail(
       "invalid_scope",
-      "Members can grant only shop:read and shop:manage."
+      `Members can grant only ${oauthScopes.join(", ")}.`
     );
 
   const requestId = insertPending(

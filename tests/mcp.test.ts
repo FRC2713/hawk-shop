@@ -12,6 +12,11 @@ process.env.MCP_OAUTH_ENABLED = "true";
 process.env.HAWK_SUITE_TRUST_PROXY = "true";
 process.env.HAWK_SUITE_TEAM_ID = "TRHR";
 process.env.HAWK_SUITE_ISSUER = "https://apps.suite.test/";
+process.env.ONSHAPE_ACCESS_KEY = "fixture";
+process.env.ONSHAPE_SECRET_KEY = "fixture";
+delete process.env.ONSHAPE_WEBHOOK_SECRET;
+delete process.env.ONSHAPE_DAILY_CALL_LIMIT;
+const { memoryOnshape } = await import("./onshape-memory-adapter");
 const { handleMcp } = await import("../src/server/mcp/server");
 const { upsertUser } = await import("../src/server/db/users");
 const { createCard, getCards } = await import("../src/server/kanbanApi/cards");
@@ -38,7 +43,10 @@ const {
   exchangeCode,
 } = await import("../src/server/oauth/store");
 async function token(
-  scopes: ("shop:read" | "shop:manage")[] = ["shop:read", "shop:manage"],
+  scopes: ("shop:read" | "shop:manage" | "shop:release")[] = [
+    "shop:read",
+    "shop:manage",
+  ],
   subject = actor.onshape_user_id,
   now = Date.now()
 ) {
@@ -74,6 +82,7 @@ async function token(
 }
 const writer = await token();
 const reader = await token(["shop:read"]);
+const releaser = await token(["shop:release"]);
 function request(
   body: unknown,
   bearer: string | null = writer,
@@ -344,6 +353,107 @@ test("machine assignments, priorities and station claims preserve workflow const
     ).total,
     1
   );
+});
+
+test("releasing parts needs its own scope", async (t) => {
+  const onshape = memoryOnshape(t);
+  const names = async (bearer: string) =>
+    (await rpc("tools/list", {}, bearer)).result.tools.map((t: any) => t.name);
+  assert.deepEqual(await names(releaser), ["get_part_studio", "release_parts"]);
+  // A connection approved for shop:manage must not gain it.
+  assert.ok(!(await names(writer)).includes("release_parts"));
+  const denied = await call("get_part_studio", {
+    onshape_url: "https://cad.onshape.com/documents/d/w/w/e/e",
+  });
+  assert.ok(denied.isError);
+  assert.equal(onshape.requests.length, 0);
+});
+
+test("parts are read from a Part Studio link and released to Backlog", async (t) => {
+  const onshape = memoryOnshape(t, (request) =>
+    request.method === "POST"
+      ? Response.json({ id: "cut", name: "Release V1" })
+      : Response.json([
+          {
+            partId: "JHD",
+            name: "Gusset",
+            partNumber: "MCP-001",
+            description: "A gusset",
+            material: { displayName: "PLA" },
+            microversionId: "micro",
+          },
+        ])
+  );
+  const onshape_url =
+    "https://cad.onshape.com/documents/mcp-doc/w/work/e/studio?renderMode=0";
+  const studio = value(
+    await call("get_part_studio", { onshape_url }, releaser)
+  );
+  assert.equal(studio.parts[0].part_number, "MCP-001");
+  assert.equal(studio.parts[0].released, null);
+  assert.deepEqual(studio.parts[0].suggestion.process_ids, [
+    "process-3d-printing",
+  ]);
+  assert.ok(studio.projects.some((p: any) => p.id === "project-miscellaneous"));
+  const wanted = {
+    part_id: "JHD",
+    quantity: 3,
+    process_ids: ["process-3d-printing"],
+  };
+  const args = {
+    onshape_url,
+    project_id: "project-miscellaneous",
+    due_date: "2027-01-05",
+    parts: [wanted],
+  };
+  const released = value(await call("release_parts", args, releaser));
+  assert.deepEqual(released.created_version, { id: "cut", name: "Release V1" });
+  assert.equal(released.results[0].error, null);
+  const card = (await getCards()).cards.find(
+    (c) => c.id === released.results[0].card_id
+  )!;
+  assert.equal(card.title, "MCP-001");
+  assert.equal(card.column_id, "backlog");
+  assert.equal(card.quantity_to_make, 3);
+  assert.equal(card.due_date, "2027-01-05");
+  assert.equal(card.created_by, actor.onshape_user_id);
+  assert.equal(card.onshape_version_id, "cut");
+
+  const sent = onshape.requests.length;
+  const repeat = value(await call("release_parts", args, releaser));
+  assert.match(repeat.results[0].error, /already released/);
+  assert.equal(repeat.created_version, null);
+  const twice = await call(
+    "release_parts",
+    { ...args, parts: [wanted, wanted] },
+    releaser
+  );
+  assert.match(twice.content[0].text, /listed twice/);
+  for (const bad of [
+    "https://attacker.example/documents/d/w/w/e/e",
+    "https://cad.onshape.com/documents/d/m/micro/e/e",
+    "https://cad.onshape.com/documents/d",
+  ]) {
+    const refused = await call(
+      "get_part_studio",
+      { onshape_url: bad },
+      releaser
+    );
+    assert.ok(refused.isError);
+    assert.match(refused.content[0].text, /full Onshape link/);
+  }
+  assert.equal(onshape.requests.length, sent, "refusals never reach Onshape");
+});
+
+test("an Onshape failure reaches the client as a useful error", async (t) => {
+  memoryOnshape(t, () => new Response(null, { status: 402 }));
+  const result = await call(
+    "get_part_studio",
+    { onshape_url: "https://cad.onshape.com/documents/broke/v/v/e/e" },
+    releaser
+  );
+  assert.ok(result.isError);
+  assert.match(result.content[0].text, /allocation used up/);
 });
 
 test("malformed and oversized streamed requests are rejected", async () => {

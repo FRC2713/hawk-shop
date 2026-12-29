@@ -142,7 +142,7 @@ const refresh = (
 test("OAuth metadata matches Eye's configuration and advertises Shop scopes", async () => {
   assert.deepEqual(
     (await protectedResourceMetadata().json()).scopes_supported,
-    ["shop:read", "shop:manage"]
+    ["shop:read", "shop:manage", "shop:release"]
   );
   const metadata = await authorizationServerMetadata().json();
   assert.equal(metadata.issuer, base);
