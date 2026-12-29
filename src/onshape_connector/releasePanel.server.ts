@@ -30,7 +30,7 @@ import type { PartsPageSearchParams } from "./utils/types";
 import { getCardVersionId } from "./utils/versionUtils";
 
 /** Cards carrying each of these part numbers, newest first. */
-export function cardsByPartNumber(parts: OnshapePart[]) {
+export function cardsByPartNumber(parts: { partNumber?: string | null }[]) {
   const numbers = parts.flatMap((part) => part.partNumber || []);
   return groupBy(
     db

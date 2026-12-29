@@ -50,6 +50,7 @@ export type OnshapeUsageLabel =
   | "version"
   | "version-create"
   | "mass-properties"
+  | "bom"
   | "thumbnail"
   | "metadata-read"
   | "metadata-write"
