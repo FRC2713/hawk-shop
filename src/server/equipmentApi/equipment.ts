@@ -260,6 +260,8 @@ export async function updateEquipment(
   return updated;
 }
 
+export const MAINTENANCE_NOTE_MAX_LENGTH = 1000;
+
 /**
  * Flag equipment for maintenance with a note, or clear the flag (`null`).
  * A flag never blocks assigning parts to the equipment.

@@ -441,6 +441,45 @@ test("the shop briefing covers the shop or one project", async () => {
   assert.equal(project.ready_to_start.total, 0);
 });
 
+test("a machine is taken out of service and returned", async () => {
+  const lathe = await createEquipment({
+    name: "MCP lathe",
+    processIds: ["process-cnc-milling"],
+  });
+  await createCard(
+    { id: "lathe-part", title: "Shaft", machineId: lathe.id },
+    actor
+  );
+  const flag = (machine_id: string, note: string, bearer = writer) =>
+    call("flag_machine_maintenance", { machine_id, note }, bearer);
+  assert.ok((await flag(lathe.id, " ")).isError);
+  assert.ok((await flag(lathe.id, "Chuck slips", reader)).isError);
+  assert.match(
+    (await flag("made-up", "Chuck slips")).content[0].text,
+    /Machine not found/
+  );
+  const flagged = value(await flag(lathe.id, " Chuck slips "));
+  assert.equal(flagged.machine.status, "maintenance");
+  assert.equal(flagged.machine.maintenance_note, "Chuck slips");
+  assert.equal(flagged.machine.maintenance_reported_by, "Alice");
+  assert.deepEqual(
+    flagged.assigned_parts.map((p: any) => p.id),
+    ["lathe-part"]
+  );
+  const claim = { card_id: "lathe-part" };
+  assert.match(
+    (await call("claim_part", claim)).content[0].text,
+    /machine_needs_maintenance/
+  );
+  const cleared = value(
+    await call("clear_machine_maintenance", { machine_id: lathe.id })
+  );
+  assert.equal(cleared.machine.status, null);
+  assert.equal(cleared.machine.maintenance_note, null);
+  assert.ok(cleared.machine.last_maintenance_at);
+  assert.ok(!(await call("claim_part", claim)).isError);
+});
+
 test("releasing parts needs its own scope", async (t) => {
   const onshape = memoryOnshape(t);
   const names = async (bearer: string) =>

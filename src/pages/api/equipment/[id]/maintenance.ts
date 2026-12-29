@@ -3,10 +3,9 @@ import type { APIRoute } from "astro";
 import { requireSessionActor } from "~/lib/sessionActor";
 import {
   getEquipmentById,
+  MAINTENANCE_NOTE_MAX_LENGTH,
   setEquipmentMaintenance,
 } from "~/server/equipmentApi/equipment";
-
-const MAX_NOTE_LENGTH = 1000;
 
 function failure(error: unknown) {
   const errorId = logServerError("EQUIPMENT MAINTENANCE", error);
@@ -39,9 +38,11 @@ export const POST: APIRoute = async ({ request, params }) => {
       { status: 400 }
     );
   }
-  if (note.length > MAX_NOTE_LENGTH) {
+  if (note.length > MAINTENANCE_NOTE_MAX_LENGTH) {
     return Response.json(
-      { error: `Keep the note under ${MAX_NOTE_LENGTH} characters.` },
+      {
+        error: `Keep the note under ${MAINTENANCE_NOTE_MAX_LENGTH} characters.`,
+      },
       { status: 400 }
     );
   }
