@@ -355,6 +355,77 @@ test("machine assignments, priorities and station claims preserve workflow const
   );
 });
 
+test("a part's details can be edited, all or nothing", async () => {
+  const mill = await createEquipment({
+    name: "MCP mill",
+    processIds: ["process-cnc-milling"],
+  });
+  await createCard(
+    {
+      id: "edit",
+      title: "Edit me",
+      content: "Old note",
+      dueDate: "2027-01-01",
+      processIds: ["process-cnc-milling"],
+      machineId: mill.id,
+    },
+    actor
+  );
+  const edited = value(
+    await call("edit_part", {
+      card_id: "edit",
+      due_date: null,
+      quantity: 4,
+      notes: " New note ",
+    })
+  );
+  assert.equal(edited.due_date, null);
+  assert.equal(edited.quantity_to_make, 4);
+  assert.equal(edited.content, "New note");
+  assert.equal(edited.machine_id, mill.id);
+  assert.deepEqual(
+    edited.processes.map((p: any) => p.id),
+    ["process-cnc-milling"]
+  );
+
+  // The machine can't print, so nothing changes, not even the quantity.
+  const lacking = await call("edit_part", {
+    card_id: "edit",
+    quantity: 9,
+    process_ids: ["process-3d-printing"],
+  });
+  assert.match(lacking.content[0].text, /machine_lacks_process/);
+  for (const bad of [
+    { process_ids: ["made-up"] },
+    { process_ids: [] },
+    { project_id: "made-up", quantity: 9 },
+    { quantity: 0 },
+    { due_date: "tomorrow" },
+    {},
+  ])
+    assert.ok((await call("edit_part", { card_id: "edit", ...bad })).isError);
+  const kept = value(await call("get_released_part", { card_id: "edit" })).card;
+  assert.equal(kept.quantity_to_make, 4);
+  assert.equal(kept.processes[0].id, "process-cnc-milling");
+
+  await call("assign_machine", { card_ids: ["edit"], machine_id: null });
+  const moved = value(
+    await call("edit_part", {
+      card_id: "edit",
+      process_ids: ["process-3d-printing", "process-3d-printing"],
+    })
+  );
+  assert.deepEqual(
+    moved.processes.map((p: any) => p.id),
+    ["process-3d-printing"]
+  );
+  const missing = await call("edit_part", { card_id: "gone", quantity: 1 });
+  assert.match(missing.content[0].text, /Card not found/);
+  assert.ok(
+    (await call("edit_part", { card_id: "edit", quantity: 1 }, reader)).isError
+  );
+});
+
 test("releasing parts needs its own scope", async (t) => {
   const onshape = memoryOnshape(t);
   const names = async (bearer: string) =>
