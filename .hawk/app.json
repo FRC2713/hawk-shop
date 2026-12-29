@@ -24,7 +24,8 @@
     "ONSHAPE_BASE_URL",
     "ONSHAPE_CACHE_TTL_SECONDS",
     "ONSHAPE_WEBHOOK_SECRET",
-    "ONSHAPE_WEBHOOK_BASE_URL"
+    "ONSHAPE_WEBHOOK_BASE_URL",
+    "MCP_OAUTH_ENABLED"
   ],
   "migrations": "on-start",
   "rollback": "requires-schema-review"
