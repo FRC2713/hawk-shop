@@ -1,6 +1,6 @@
 # Hawk Shop MCP
 
-Hawk Shop exposes a stateless Streamable HTTP MCP server at `/mcp`, following Hawk Eye's per-request server and JSON response pattern. It releases parts from Onshape Part Studios onto the board and manages released work. Only the two `shop:release` tools spend Onshape calls. Every other tool uses the local database, and none fetches thumbnails.
+Hawk Shop exposes a stateless Streamable HTTP MCP server at `/mcp`, following Hawk Eye's per-request server and JSON response pattern. It releases parts from Onshape Part Studios onto the board and manages released work. Only the `shop:release` tools spend Onshape calls. Every other tool uses the local database, and none fetches thumbnails.
 
 ## Connect a client
 
@@ -62,9 +62,11 @@ The CLI uses only production dependencies and is included in the image. Existing
 `shop:release` exposes:
 
 - `get_part_studio`: what the connector's release panel shows for a Part Studio link: parts, release checks, existing cards, and suggested processes, quantity and project. It costs the same cached reads as opening the panel.
+- `get_assembly`: every item in an assembly with its total quantity, vendor, Part Studio link and existing card, matched by part number. One Onshape call covers the whole assembly and is reused for 15 minutes (forever for a version). It opens no Part Studio, and `part_studios_to_read` says how many holding unreleased parts would each cost a call to open.
+- `release_assembly_parts`: `release_parts` for up to 20 Part Studios and 100 parts. Part Studios of one workspace share one new version. A document that fails reports the error on its own parts and doesn't undo the others.
 - `release_parts`: the connector's **Release** action. It puts the chosen parts in Backlog under the member's name, with a required quantity, processes and project. A part number already on the board needs `release_again: true`.
 
-Here “release” means asking the shop to make a part. It does not use Onshape release management. Both tools take the browser link to a Part Studio in a workspace or version, and read its default configuration. Releasing from a workspace creates one Onshape version per call; releasing from a version creates none. Checks run before the version is created. Each part succeeds or fails separately. See [ONSHAPE.md](ONSHAPE.md#release-checks) for the rules and call costs.
+Here “release” means asking the shop to make a part. It does not use Onshape release management. These tools take browser links to tabs in a workspace or version, and release a Part Studio's default configuration. Releasing from a workspace creates one Onshape version per document and call; releasing from a version creates none. Checks run before the version is created. Each part succeeds or fails separately. See [ONSHAPE.md](ONSHAPE.md#release-checks) for the rules and call costs.
 
 MCP uses “station” for a process. The shared shop display uses a machine and has its own check-ins. A Backlog part with a process and no machine waits in that process queue. To route it to a particular machine, use `assign_machine`.
 

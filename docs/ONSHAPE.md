@@ -196,6 +196,11 @@ Some entries come from [FRCDesignApp's ONSHAPE.md](https://github.com/frcdesign/
   - Source: Onshape OpenAPI spec, `BTPartMetadataInfo.customProperties`, read 2026-12-22
   - Relied on by: `namedProcesses`, which ignores the keys and matches values against process names. Give a list property's entries the same label and value.
 
+- **`GET /assemblies/{...}/bom?indented=false&generateIfAbsent=true` answers with an assembly's flattened bill of materials in one call.** Each row maps header ids to cells in `headerIdToValue` and names its part in `itemSource` (`documentId`, `elementId`, `partId`, `wvmType`, `wvmId`, `configuration`, `isStandardContent`). Items excluded from the BOM are left out unless `includeExcluded` is set.
+  - Label: documented (the endpoint, its parameters and field names); unverified (that flattened quantities are totals across subassemblies, how cells are encoded, that a linked part has `wvmType: "v"` with its version in `wvmId`, and that `configuration` is empty for the default one)
+  - Source: Onshape OpenAPI spec, `getBillOfMaterials` and `BTBillOfMaterialsInfo` (`src/lib/onshapeApi/generated/types.gen.ts`), read 2026-12-29. The API guides don't describe it.
+  - Relied on by: `assemblyParts`. It finds columns by property name or title, accepts text, number or named-object cells, and answers null for a quantity that isn't a whole number. If a linked part's version came another way, that part would show no Part Studio link and couldn't be released from the assembly. Releasing never trusts the BOM: `releaseFromDocument` checks each part in its Part Studio.
+
 - **A part's `microversionId` changes when that part changes and only then;** edits to other parts in the same Part Studio leave it alone.
   - Label: unverified
   - Source: #48 and FRCDesignApp's microversion-keyed caching (seen with OAuth)
@@ -488,8 +493,15 @@ approved something else. If the read after the cut fails, the version stays and
 no card is made. A part number that already has a card needs `again: true`. An
 unknown project or process is refused before the version is cut.
 
-The MCP tools `get_part_studio` and `release_parts` call the same two functions,
-so they cost and check the same (see [mcp.md](mcp.md#tools-and-workflow)).
+Releasing a whole assembly (`releaseFromDocument`, MCP only) runs the same checks
+over several Part Studios. Those of one workspace share a version: one cached
+parts read each, then one version and one read each from it, admitted together
+by one budget check. If one Part Studio can't be read back, only its parts fail.
+Finding what to release costs one BOM read for the whole assembly
+(`assemblyParts`), kept 15 minutes for a workspace and forever for a version.
+
+The MCP tools `get_part_studio` and `release_parts` call the same two functions
+as the panel, so they cost and check the same (see [mcp.md](mcp.md#tools-and-workflow)).
 
 The page sends the panel's data with the HTML when the Part Studio is cached.
 Otherwise it starts the read while the page loads, and the panel's own request

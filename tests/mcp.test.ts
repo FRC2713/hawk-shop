@@ -529,7 +529,12 @@ test("releasing parts needs its own scope", async (t) => {
   const onshape = memoryOnshape(t);
   const names = async (bearer: string) =>
     (await rpc("tools/list", {}, bearer)).result.tools.map((t: any) => t.name);
-  assert.deepEqual(await names(releaser), ["get_part_studio", "release_parts"]);
+  assert.deepEqual(await names(releaser), [
+    "get_part_studio",
+    "get_assembly",
+    "release_parts",
+    "release_assembly_parts",
+  ]);
   // A connection approved for shop:manage must not gain it.
   assert.ok(!(await names(writer)).includes("release_parts"));
   const denied = await call("get_part_studio", {
@@ -613,6 +618,222 @@ test("parts are read from a Part Studio link and released to Backlog", async (t)
     assert.match(refused.content[0].text, /full Onshape link/);
   }
   assert.equal(onshape.requests.length, sent, "refusals never reach Onshape");
+});
+
+const bomHeaders = [
+  { id: "h-name", name: "Name", propertyName: "name" },
+  { id: "h-number", name: "Part number", propertyName: "partNumber" },
+  { id: "h-quantity", name: "Quantity", propertyName: "quantity" },
+  { id: "h-material", name: "Material", propertyName: "material" },
+  { id: "h-vendor", name: "Vendor", propertyName: "vendor" },
+];
+const bomRow = (
+  [name, number, quantity]: [string, string | null, unknown],
+  itemSource: object,
+  cells: object = {}
+) => ({
+  headerIdToValue: {
+    "h-name": name,
+    "h-number": number,
+    "h-quantity": quantity,
+    ...cells,
+  },
+  itemSource,
+});
+
+/** An assembly over Part Studios `a` and `b`, a linked document and a screw. */
+function assemblyOnshape(t: any, broken: (path: string) => boolean) {
+  const studios: Record<string, [string, string]> = {
+    a: ["PA", "ASM-001"],
+    b: ["PB", "ASM-002"],
+    linked: ["PL", "ASM-003"],
+  };
+  return memoryOnshape(t, (request) => {
+    const { pathname } = new URL(request.url);
+    if (broken(pathname))
+      return Response.json({ message: "nope" }, { status: 500 });
+    if (request.method === "POST")
+      return Response.json({ id: "asm-cut", name: "Assembly V1" });
+    if (pathname.endsWith("/bom"))
+      return Response.json({
+        headers: bomHeaders,
+        rows: [
+          bomRow(
+            ["Plate", "ASM-001", 2],
+            { documentId: "asm-doc", elementId: "a", partId: "PA" },
+            { "h-material": { displayName: "PLA" } }
+          ),
+          bomRow(["Spacer", "ASM-002", "4.0"], {
+            documentId: "asm-doc",
+            elementId: "b",
+            partId: "PB",
+            wvmType: "m",
+            wvmId: "ignored",
+            configuration: "Size=Long",
+          }),
+          bomRow(["Bracket", "ASM-003", 1], {
+            documentId: "other-doc",
+            elementId: "linked",
+            partId: "PL",
+            wvmType: "v",
+            wvmId: "v9",
+          }),
+          bomRow(
+            ["Bearing", "R8ZZ", 6],
+            {
+              documentId: "std-doc",
+              elementId: "s",
+              partId: "PS",
+              isStandardContent: true,
+            },
+            { "h-vendor": "WCP" }
+          ),
+          bomRow(["Tube", "MCP-001", "12.5 in"], {}),
+        ],
+      });
+    const studio = studios[pathname.split("/e/")[1]!];
+    if (!studio) return Response.json({ id: "v9", name: "Linked V9" });
+    return Response.json([
+      {
+        partId: studio[0],
+        name: studio[1],
+        partNumber: studio[1],
+        description: "Part",
+        material: { displayName: "PLA" },
+        microversionId: "m",
+      },
+    ]);
+  });
+}
+const assemblyUrl = "https://cad.onshape.com/documents/asm-doc/w/work/e/asm";
+
+test("an assembly lists what is left to release for one Onshape call", async (t) => {
+  const onshape = assemblyOnshape(t, () => false);
+  const read = async () =>
+    value(await call("get_assembly", { onshape_url: assemblyUrl }, releaser));
+  const { items, part_studios_to_read } = await read();
+  await read();
+  assert.deepEqual(onshape.paths(), [
+    "/api/v12/assemblies/d/asm-doc/w/work/e/asm/bom",
+  ]);
+  assert.equal(
+    new URL(onshape.requests[0]!.url).searchParams.get("indented"),
+    "false"
+  );
+  assert.equal(part_studios_to_read, 3);
+  const [plate, spacer, bracket, bearing, tube] = items;
+  assert.equal(plate.quantity, 2);
+  assert.equal(plate.material, "PLA");
+  assert.equal(
+    plate.part_studio_url,
+    "https://cad.onshape.com/documents/asm-doc/w/work/e/a"
+  );
+  assert.equal(plate.released, null);
+  assert.equal(spacer.quantity, 4);
+  assert.equal(spacer.configuration, "Size=Long");
+  // Same document: always the assembly's own workspace.
+  assert.match(spacer.part_studio_url, /asm-doc\/w\/work\/e\/b$/);
+  assert.match(bracket.part_studio_url, /other-doc\/v\/v9\/e\/linked$/);
+  assert.equal(bracket.is_linked_document, true);
+  assert.equal(bearing.vendor, "WCP");
+  assert.equal(bearing.is_standard_content, true);
+  assert.equal(bearing.part_studio_url, null);
+  // A length is not a count, and an earlier test released MCP-001.
+  assert.equal(tube.quantity, null);
+  assert.equal(tube.released.quantity, 3);
+});
+
+test("an assembly's Part Studios share one version, and one failing keeps the rest", async (t) => {
+  let down = "";
+  const onshape = assemblyOnshape(t, (path) => !!down && path.includes(down));
+  const studio = (url: string, partId: string) => ({
+    onshape_url: `https://cad.onshape.com/documents/${url}`,
+    parts: [
+      { part_id: partId, quantity: 2, process_ids: ["process-3d-printing"] },
+    ],
+  });
+  const release = (part_studios: unknown[]) =>
+    call(
+      "release_assembly_parts",
+      { project_id: "project-miscellaneous", part_studios },
+      releaser
+    );
+  const a = studio("asm-doc/w/work/e/a", "PA");
+  const b = studio("asm-doc/w/work/e/b", "PB");
+  const linked = studio("other-doc/v/v9/e/linked", "PL");
+
+  const twice = await release([a, a]);
+  assert.match(twice.content[0].text, /listed twice/);
+  assert.equal(onshape.requests.length, 0);
+
+  // Part Studio b can be read in the workspace but not in the new version.
+  down = "/asm-cut/e/b";
+  const first = value(await release([a, b, linked]));
+  assert.deepEqual(first.created_versions, [
+    { id: "asm-cut", name: "Assembly V1" },
+  ]);
+  const results = Object.fromEntries(
+    first.results.map((r: any) => [r.part_id, r])
+  );
+  assert.ok(results.PA.card_id);
+  assert.equal(results.PA.onshape_url, a.onshape_url);
+  assert.match(results.PB.error, /Could not read this part/);
+  assert.ok(results.PL.card_id);
+  const board = (await getCards()).cards;
+  assert.equal(
+    board.find((c) => c.id === results.PA.card_id)!.onshape_version_id,
+    "asm-cut"
+  );
+  assert.equal(
+    board.find((c) => c.id === results.PL.card_id)!.onshape_version_id,
+    "v9"
+  );
+  assert.equal(
+    onshape.requests.filter((r) => r.method === "POST").length,
+    1,
+    "one version for the workspace, none for the linked version"
+  );
+
+  // Trying everything again only makes the card that is missing.
+  down = "";
+  const again = value(await release([a, b, linked]));
+  assert.deepEqual(
+    again.results.map((r: any) => [r.part_id, !!r.card_id]).sort(),
+    [
+      ["PA", false],
+      ["PB", true],
+      ["PL", false],
+    ]
+  );
+});
+
+test("a document Onshape refuses reports the error on its own parts", async (t) => {
+  assemblyOnshape(t, (path) => path.includes("refused-doc"));
+  const { results, created_versions } = value(
+    await call(
+      "release_assembly_parts",
+      {
+        project_id: "project-miscellaneous",
+        part_studios: [
+          {
+            onshape_url:
+              "https://cad.onshape.com/documents/refused-doc/w/w/e/a",
+            parts: [
+              {
+                part_id: "PA",
+                quantity: 1,
+                process_ids: ["process-3d-printing"],
+              },
+            ],
+          },
+        ],
+      },
+      releaser
+    )
+  );
+  assert.deepEqual(created_versions, []);
+  assert.equal(results[0].card_id, null);
+  assert.ok(results[0].error);
 });
 
 test("an Onshape failure reaches the client as a useful error", async (t) => {
