@@ -314,7 +314,7 @@ test("code exchange enforces verifier, callback and single use; replay revokes a
   );
 });
 
-test("refresh rotation detects replay, forbids scope escalation and ends after seven days", async () => {
+test("refresh rotation detects replay, forbids scope escalation and ends after 90 days", async () => {
   const connected = await connect("shop:read");
   const escalation = await refresh(
     connected.clientId,
