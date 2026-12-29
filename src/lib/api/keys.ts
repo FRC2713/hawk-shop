@@ -31,6 +31,9 @@ export const queryKeys = {
   projects: {
     all: () => ["projects"] as const,
   },
+  buyList: {
+    all: () => ["buy-list"] as const,
+  },
   users: {
     /** Prefix of `byId`, so invalidating this also drops every single-user entry. */
     all: () => ["users"] as const,

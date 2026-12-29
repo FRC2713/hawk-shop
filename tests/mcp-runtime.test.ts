@@ -175,7 +175,7 @@ test(
       ).toBeVisible();
       await expect(
         page.getByText(
-          "Edit parts, assign machines, prioritize queues and change work status",
+          "Edit parts and the buy list, assign machines, prioritize queues and change work status",
           { exact: true }
         )
       ).toBeVisible();

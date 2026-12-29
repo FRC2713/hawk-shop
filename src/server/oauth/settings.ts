@@ -11,7 +11,7 @@ export type OAuthScope = (typeof oauthScopes)[number];
 export const scopeLabels: Record<OAuthScope, string> = {
   "shop:read": "Read released work, machines, queues and stations",
   "shop:manage":
-    "Edit parts, assign machines, prioritize queues and change work status",
+    "Edit parts and the buy list, assign machines, prioritize queues and change work status",
   "shop:release":
     "Read Onshape Part Studios and release parts for manufacturing",
 };

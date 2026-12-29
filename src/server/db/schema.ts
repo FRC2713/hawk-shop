@@ -96,6 +96,40 @@ export const projects = sqliteTable(
   ]
 );
 
+/**
+ * Parts the team buys instead of making, one row per part and project. Links
+ * point at the vendor's page and the part's Hawk CAD page; Shop never calls
+ * either.
+ */
+export const buyListItems = sqliteTable(
+  "buy_list_items",
+  {
+    id: text("id").primaryKey(),
+    project_id: text("project_id")
+      .notNull()
+      .references(() => projects.id),
+    name: text("name").notNull(),
+    part_number: text("part_number"),
+    vendor: text("vendor"),
+    product_url: text("product_url"),
+    hawk_cad_url: text("hawk_cad_url"),
+    quantity: integer("quantity").notNull(),
+    notes: text("notes"),
+    status: text("status", { enum: ["needed", "ordered", "received"] })
+      .notNull()
+      .default("needed"),
+    created_by: text("created_by"),
+    created_at: text("created_at").notNull().$defaultFn(now),
+    updated_at: text("updated_at").notNull().$defaultFn(now).$onUpdateFn(now),
+  },
+  (table) => [
+    index("idx_buy_list_items_project_status").on(
+      table.project_id,
+      table.status
+    ),
+  ]
+);
+
 export const equipment = sqliteTable("equipment", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
