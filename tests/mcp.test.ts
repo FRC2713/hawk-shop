@@ -480,6 +480,25 @@ test("a machine is taken out of service and returned", async () => {
   assert.ok(!(await call("claim_part", claim)).isError);
 });
 
+test("shop metrics cover the requested dates", async () => {
+  const metrics = (start_date: string, end_date: string) =>
+    call("get_shop_metrics", { start_date, end_date }, reader);
+  const day = (offset: number) =>
+    new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+  // queue-b was approved earlier in this file.
+  const recent = value(await metrics(day(-1), day(1)));
+  assert.ok(recent.cycle.samples >= 1);
+  assert.ok(recent.weeks.some((w: any) => w.cards_done >= 1));
+  const old = value(await metrics("2020-01-01", "2020-01-31"));
+  assert.equal(old.cycle.samples, 0);
+  assert.deepEqual(old.weeks, []);
+  assert.match(
+    (await metrics("2027-02-01", "2027-01-01")).content[0].text,
+    /on or before/
+  );
+  assert.ok((await metrics("last week", "today")).isError);
+});
+
 test("releasing parts needs its own scope", async (t) => {
   const onshape = memoryOnshape(t);
   const names = async (bearer: string) =>

@@ -32,6 +32,7 @@ import {
   MAINTENANCE_NOTE_MAX_LENGTH,
   setEquipmentMaintenance,
 } from "~/server/equipmentApi/equipment";
+import { getMetrics } from "~/server/kanbanApi/metrics";
 import { requireMachine } from "~/server/kanbanApi/machines";
 import { getProcesses, getProcessById } from "~/server/processesApi/processes";
 import { listProjects } from "~/server/projectsApi/projects";
@@ -227,6 +228,20 @@ function createServer(principal: Principal) {
           limit,
         }
       )
+  );
+  tool(
+    "get_shop_metrics",
+    "Read shop performance between two UTC dates, both included: parts finished per week, release-to-done time, and per status how long parts waited and how often they moved backward. Durations are milliseconds. Call it once per period to compare periods. Few samples mean little, so report the sample counts. There are no per-member figures.",
+    { start_date: z.iso.date(), end_date: z.iso.date() },
+    "shop:read",
+    true,
+    ({ start_date, end_date }) => {
+      if (start_date > end_date)
+        throw new InvalidWorkflowInputError(
+          "The start date must be on or before the end date"
+        );
+      return getMetrics({ start: start_date, end: end_date });
+    }
   );
   tool(
     "get_released_part",

@@ -1,7 +1,6 @@
 import "virtual:hawk-shop/server-only";
 
 import { asc, eq } from "drizzle-orm";
-import { getSessionActor } from "~/lib/sessionActor";
 import { db } from "~/server/db/client";
 import {
   statusHistory,
@@ -44,9 +43,9 @@ function median(values: number[]): number | null {
     : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
-/** Aggregates observed history only; see docs/metrics.md for cohort semantics. */
+/** Aggregates observed history only; see docs/metrics.md for cohort semantics.
+ * Callers authenticate: the page and API through Suite, MCP through OAuth. */
 export async function getMetrics(range: MetricsRange) {
-  if (!(await getSessionActor())) throw new Error("Suite membership required.");
   const config = await getKanbanConfig();
   const doneId = config.columns.at(-1)?.id;
   const start = Date.parse(`${range.start}T00:00:00.000Z`);
