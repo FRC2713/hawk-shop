@@ -27,7 +27,12 @@ import {
 } from "~/server/kanbanApi/workflow";
 import { buildBriefing } from "~/server/kanbanApi/briefing";
 import { editPart } from "~/server/kanbanApi/editPart";
-import { getEquipment } from "~/server/equipmentApi/equipment";
+import {
+  getEquipment,
+  MAINTENANCE_NOTE_MAX_LENGTH,
+  setEquipmentMaintenance,
+} from "~/server/equipmentApi/equipment";
+import { requireMachine } from "~/server/kanbanApi/machines";
 import { getProcesses, getProcessById } from "~/server/processesApi/processes";
 import { listProjects } from "~/server/projectsApi/projects";
 import { listStationRoster, shopDay } from "~/server/stationRoster";
@@ -404,6 +409,51 @@ function createServer(principal: Principal) {
         },
         principal.actor
       )
+  );
+  const setMaintenance = async (machineId: string, note: string | null) => {
+    requireMachine(db, machineId);
+    const machine = await setEquipmentMaintenance(
+      machineId,
+      note === null
+        ? null
+        : { note, reportedBy: principal.actor.name || "Unknown" }
+    );
+    return {
+      machine,
+      assigned_parts: (await cards())
+        .filter(
+          (card) =>
+            card.machine_id === machineId &&
+            card.column_id !== WORKFLOW_COLUMN_IDS.review &&
+            card.column_id !== WORKFLOW_COLUMN_IDS.done
+        )
+        .map((card) => ({
+          id: card.id,
+          title: card.title,
+          status_id: card.column_id,
+          assignee_id: card.assignee,
+          due_date: card.due_date,
+        })),
+    };
+  };
+  tool(
+    "flag_machine_maintenance",
+    "Take a machine out of service with a note saying what needs fixing. It can't be assigned or start parts until cleared. Its parts stay on it and are returned as assigned_parts; move them with assign_machine if the member asks. Flagging again replaces the note, so check list_machines first.",
+    {
+      machine_id: id,
+      note: z.string().trim().min(1).max(MAINTENANCE_NOTE_MAX_LENGTH),
+    },
+    "shop:manage",
+    false,
+    ({ machine_id, note }) => setMaintenance(machine_id, note)
+  );
+  tool(
+    "clear_machine_maintenance",
+    "Return a machine to service and record the maintenance as done. This erases the note. Use only when the member says the machine is fixed and safe to run.",
+    { machine_id: id },
+    "shop:manage",
+    false,
+    ({ machine_id }) => setMaintenance(machine_id, null)
   );
   const onshapeUrl = z.string().trim().url().max(2048);
   tool(

@@ -11,7 +11,7 @@ The setup matches Hawk Eye's MCP connections. Add Shop's MCP URL in the client, 
 3. In the client, add `https://shop.<domain>/mcp`. The client discovers OAuth metadata, registers itself and opens `/oauth/authorize`. Hawk Suite signs the member in through Slack. Consent shows the unverified app name, return address, requested access and seven-day connection lifetime. Approve returns a one-use authorization code to the client. Deny returns `access_denied`.
 4. Open **Connected apps** in Shop's account menu, or `/oauth/connections`, to see the server address and active clients, their permissions, last use and expiration. Disconnect revokes access and refresh tokens immediately.
 
-Any signed-in member of the configured Suite workspace can grant `shop:read`, `shop:manage` and `shop:release`. The consent page explicitly explains that management access can edit parts, assign machines, reorder queues, claim work and approve parts under that member's name, and that release access can release parts under that name and create Onshape versions. Connections approved before `shop:release` existed don't gain it; disconnect and reconnect the client to grant it. A read-only client should request only `shop:read`.
+Any signed-in member of the configured Suite workspace can grant `shop:read`, `shop:manage` and `shop:release`. The consent page explicitly explains that management access can edit parts, assign machines, flag or clear machine maintenance, reorder queues, claim work and approve parts under that member's name, and that release access can release parts under that name and create Onshape versions. Connections approved before `shop:release` existed don't gain it; disconnect and reconnect the client to grant it. A read-only client should request only `shop:read`.
 
 ## OAuth contract
 
@@ -53,6 +53,7 @@ The CLI uses only production dependencies and is included in the image. Existing
 - `assign_machine`: assign Backlog parts to a compatible available machine, or pass null to return them to their existing process queues.
 - `prioritize_machine_queue`: put selected queued parts first, in the supplied order. Queue positions are shared across compatible machines for waiting parts. Omitted assigned parts return to default order, while omitted waiting parts retain their positions. An empty list resets the machine's assigned parts.
 - `edit_part`: change the due date, quantity, submitter notes, project or required processes, all or nothing. Notes and processes are replaced whole. New processes must include one the part's machine can do while the part is in Backlog or In Progress. Edits create no status history, as in the UI.
+- `flag_machine_maintenance` and `clear_machine_maintenance`: take a machine out of service with a note, or return it to service. Both return the unfinished parts assigned to it. Parts stay on the machine until someone moves them.
 - `claim_part` and `unclaim_part`: start work or return it to Backlog. Claim may name another known member.
 - `mark_part_done`, `approve_part` and `send_part_back`: use the existing In Progress, Review and Done workflow. Sending back requires a reason.
 
